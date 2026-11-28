@@ -84,16 +84,26 @@ async function gfetch(service, url, { method = 'GET', body, headers = {}, as = '
 const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 const CAL = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
 
-export function addCalendarEvent({ title, date, time, endTime, description }) {
+// reminders: minutes before the start (Google allows 0 to 40320; "after midnight" ones can't be copied). Omit to use your Google default.
+function eventBody({ title, date, time, endTime, description, reminders }, forUpdate) {
   let body;
   if (time) {
     const s = new Date(`${date}T${time}:00`);
     const e = endTime ? new Date(`${date}T${endTime}:00`) : new Date(s.getTime() + 3600000);
-    body = { summary: title, description, start: { dateTime: localDT(s), timeZone: tz() }, end: { dateTime: localDT(e > s ? e : new Date(s.getTime() + 3600000)), timeZone: tz() } };
+    body = { summary: title, description, start: { dateTime: localDT(s), timeZone: tz(), ...(forUpdate ? { date: null } : {}) }, end: { dateTime: localDT(e > s ? e : new Date(s.getTime() + 3600000)), timeZone: tz(), ...(forUpdate ? { date: null } : {}) } };
   } else {
-    body = { summary: title, description, start: { date }, end: { date: addDays(date, 1) } };
+    body = { summary: title, description, start: { date, ...(forUpdate ? { dateTime: null, timeZone: null } : {}) }, end: { date: addDays(date, 1), ...(forUpdate ? { dateTime: null, timeZone: null } : {}) } };
   }
-  return gfetch('calendar', CAL, { method: 'POST', body: JSON.stringify(body) });
+  if (Array.isArray(reminders)) {
+    body.reminders = { useDefault: false, overrides: [...new Set(reminders)].filter(m => Number.isInteger(m) && m >= 0 && m <= 40320).slice(0, 5).map(m => ({ method: 'popup', minutes: m })) };
+  }
+  return body;
+}
+export function addCalendarEvent(o) {
+  return gfetch('calendar', CAL, { method: 'POST', body: JSON.stringify(eventBody(o, false)) });
+}
+export function updateCalendarEvent(id, o) {
+  return gfetch('calendar', `${CAL}/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(eventBody(o, true)) });
 }
 
 export async function listCalendarEvents(start, end) {

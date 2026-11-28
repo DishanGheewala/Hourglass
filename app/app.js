@@ -16,6 +16,7 @@ import { buildICS } from './ics.js';
 import * as G from './google.js';
 import * as AI from './ai.js';
 import * as Plan from './plan.js';
+import * as Rem from './reminders.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -46,7 +47,7 @@ const DEFAULT_ALERT = { time: '20:30', label: 'Time to log your day: sleep, stud
 const tzName = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 const state = {
-  user: null, profile: null, logs: [], deadlines: [], alerts: [], todos: [], schedule: [], pushOn: false,
+  user: null, profile: null, logs: [], deadlines: [], alerts: [], todos: [], schedule: [], editingEvent: null, pushOn: false,
   tab: 'log', cat: 'sleep', range: { sleep: '30', work: '30', free: '30' },
   calMonth: new Date(new Date().getFullYear(), new Date().getMonth(), 1), calSel: todayISO()
 };
@@ -234,7 +235,8 @@ async function doAuth(form) {
 let unsubs = [];
 function stopListeners() { unsubs.forEach(u => u()); unsubs = []; }
 
-Plan.initPlan({ state, patchProfile: p => patchProfile(p), toast, onScheduleChange: () => scheduleFeed() });
+Plan.initPlan({ state, patchProfile: p => patchProfile(p), toast, onScheduleChange: () => { scheduleFeed(); scheduleQueue(); } });
+Rem.initReminders();
 AI.initAI({
   db, state, CATS, toast, patchProfile: p => patchProfile(p),
   saveLog: (c, d, h, r) => saveLog(c, d, h, r),
@@ -295,6 +297,16 @@ if (auth) {
   setAuthMode('login');
 }
 
+// ---------- push reminders for events and schedule blocks ----------
+// The browser works out exactly when each reminder should fire and saves the list on the profile; the server sends what is due.
+let queueTimer;
+function scheduleQueue() { clearTimeout(queueTimer); queueTimer = setTimeout(syncQueue, 1500); }
+async function syncQueue() {
+  if (!state.profile || !(state.pushOn || (state.profile.subs || []).length)) return;
+  const queue = Rem.buildQueue({ events: state.deadlines, schedule: state.schedule });
+  if (JSON.stringify(queue) === JSON.stringify(state.profile.queue || [])) return;
+  try { await patchProfile({ queue }); } catch (e) { console.warn('reminder list not saved', e); }
+}
 let firstLogs = true;
 let feedTimer;
 function startListeners() {
@@ -309,6 +321,7 @@ function startListeners() {
       .sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')));
     renderData();
     scheduleFeed();
+    scheduleQueue();
   }, () => toast('Could not load your events.')));
 }
 
@@ -464,34 +477,49 @@ function renderCalendar() {
   const row = d => {
     const dt = fromISO(d.date);
     const soon = d.date >= today && d.date <= addDays(today, 3);
-    return `<div class="dl ${soon ? 'soon' : ''}"><div class="when"><b>${dt.getDate()}</b><span>${dt.toLocaleDateString(undefined, { month: 'short' })}</span></div><div><b>${esc(d.title)}</b><small>${esc(fmtDate(d.date))}${d.time ? ' · ' + esc(fmtTime12(d.time)) : ''}</small></div><button class="icon-btn" data-action="del-deadline" data-id="${esc(d.id)}" aria-label="Delete ${esc(d.title)}">${ic('trash', 'sm')}</button></div>`;
+    return `<div class="dl ${soon ? 'soon' : ''}"><div class="when"><b>${dt.getDate()}</b><span>${dt.toLocaleDateString(undefined, { month: 'short' })}</span></div><div><b>${esc(d.title)}</b><small>${esc(fmtDate(d.date))}${d.time ? ' · ' + esc(fmtTime12(d.time)) : ''}</small>${Array.isArray(d.reminders) && d.reminders.length ? `<small class="remnote">🔔 ${esc(Rem.summary(d.reminders, d.time ? 'event' : 'allday'))}</small>` : ''}</div><button class="icon-btn" data-action="edit-event" data-id="${esc(d.id)}" aria-label="Edit ${esc(d.title)}">${ic('edit', 'sm')}</button><button class="icon-btn" data-action="del-deadline" data-id="${esc(d.id)}" aria-label="Delete ${esc(d.title)}">${ic('trash', 'sm')}</button></div>`;
   };
   const up = state.deadlines.filter(d => d.date >= today);
   const old = state.deadlines.filter(d => d.date < today).slice(-5).reverse();
-  // Keep what the student is typing if the list refreshes while the form is open.
-  const keep = { t: $('#d-title')?.value || '', time: $('#d-time')?.value || '' };
+  // Keep what the student is typing if the list refreshes while the form is open. (Editing an event starts from that event.)
+  const ed = state.editingEvent ? state.deadlines.find(x => x.id === state.editingEvent) : null;
+  const oldBox = $('#ev-rem');
+  const keep = ed && !oldBox ? { t: ed.title, date: ed.date, time: ed.time || '' } : { t: $('#d-title')?.value || '', date: $('#d-date')?.value || state.calSel, time: $('#d-time')?.value || '' };
+  const kind = keep.time ? 'event' : 'allday';
+  const remList = oldBox ? Rem.read(oldBox) : ed ? (Array.isArray(ed.reminders) ? ed.reminders : [kind === 'event' ? 30 : 900]) : Rem.defaultsFor(state.profile, kind);
   $('#tab-calendar').innerHTML = `
     <div class="pagehead"><span class="ico">${ic('cal')}</span><div><h2>Calendar</h2><p>Events and due dates.</p></div></div>
     <div class="card"><div class="calhead"><button class="icon-btn" data-action="cal-prev" aria-label="Previous month">${ic('left')}</button>
       <b>${esc(state.calMonth.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }))}</b>
       <span><button class="btn small" data-action="cal-today">Today</button> <button class="icon-btn" style="display:inline-grid;vertical-align:middle" data-action="cal-next" aria-label="Next month">${ic('right')}</button></span></div>
       <div class="cal">${cells}</div></div>
-    <form data-form="deadline" class="card"><h3>${ic('plus')} Add an event</h3>
+    <form data-form="deadline" class="card" id="ev-form"><h3>${ic(ed ? 'edit' : 'plus')} ${ed ? 'Edit event' : 'Add an event'}</h3>
       <label for="d-title">What is the event?</label><input id="d-title" name="title" maxlength="100" placeholder="Bio test, soccer practice, dentist…" value="${esc(keep.t)}" required>
-      <div class="row"><div><label for="d-date">Date</label><input id="d-date" type="date" name="date" value="${esc(state.calSel)}" required></div>
+      <div class="row"><div><label for="d-date">Date</label><input id="d-date" type="date" name="date" value="${esc(keep.date || state.calSel)}" required></div>
       <div><label for="d-time">Time (optional)</label><input id="d-time" type="time" name="time" value="${esc(keep.time)}"></div></div>
-      ${L.calendar ? '<label class="check"><input type="checkbox" name="gcal" checked> Also add a copy to my Google Calendar</label>' : ''}
-      <button class="primary">${ic('plus')} Add event</button></form>
+      <label>Reminders <span class="muted">(you can add several)</span></label>
+      ${Rem.pickerHTML('ev-rem', remList, kind)}
+      <p class="muted" style="margin-top:6px">Alerts come from this app${L.calendar ? ', Google Calendar' : ''} and Apple Calendar (if you subscribed).</p>
+      ${L.calendar && !ed ? '<label class="check"><input type="checkbox" name="gcal" checked> Also add a copy to my Google Calendar</label>' : ''}
+      <button class="primary">${ic(ed ? 'check' : 'plus')} ${ed ? 'Save changes' : 'Add event'}</button>
+      ${ed ? '<button type="button" class="btn" style="margin-top:10px;width:100%" data-action="edit-event-cancel">Cancel</button>' : ''}</form>
     <div class="card"><h3>Upcoming</h3>${up.length ? up.map(row).join('') : `<div class="empty">${ic('cal')}<p>No upcoming events.</p></div>`}</div>
     ${old.length ? `<div class="card"><h3>Past</h3>${old.map(row).join('')}</div>` : ''}
     <p class="muted" style="text-align:center">Want these on your iPhone? Settings → Apple Calendar.</p>`;
 }
-async function addDeadline({ title, date, time, gcal }) {
-  const ref = await addDoc(dlCol(), { title, date, time: time || '', createdAt: serverTimestamp() });
+async function addDeadline({ title, date, time, gcal, reminders }) {
+  const rem = Rem.norm(Array.isArray(reminders) ? reminders : Rem.defaultsFor(state.profile, time ? 'event' : 'allday'));
+  const ref = await addDoc(dlCol(), { title, date, time: time || '', reminders: rem, createdAt: serverTimestamp() });
   if (gcal) {
-    const ev = await G.addCalendarEvent({ title, date, time });
+    const ev = await G.addCalendarEvent({ title, date, time, reminders: rem });
     if (ev && ev.id) await updateDoc(ref, { gcalId: ev.id }).catch(() => {}); // remember it so deleting here deletes it there too
   }
+}
+// Saves changes to an event here and, if it is also in Google Calendar, there too.
+async function updateEvent(d, { title, date, time, reminders }) {
+  const rem = Rem.norm(reminders);
+  await updateDoc(doc(dlCol(), d.id), { title, date, time: time || '', reminders: rem });
+  if (d.gcalId && state.profile?.linked?.calendar) await G.updateCalendarEvent(d.gcalId, { title, date, time, reminders: rem });
 }
 // Deletes an event here and, if it was copied to Google Calendar, there too.
 // Returns what happened to the Google Calendar copy: 'none' | 'deleted' | 'not linked' | 'failed: ...'.
@@ -538,7 +566,7 @@ async function checkPushOn() {
     const reg = await swReg();
     const sub = await reg.pushManager.getSubscription();
     state.pushOn = !!sub;
-    if (sub) await saveSub(sub);
+    if (sub) { await saveSub(sub); scheduleQueue(); }
   } catch {}
   if (state.tab === 'settings') renderSettings();
 }
@@ -560,6 +588,7 @@ async function enablePush() {
   if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(kj.key) });
   await saveSub(sub);
   state.pushOn = true;
+  scheduleQueue();
   toast('Alerts are on for this device.');
   renderSettings();
 }
@@ -638,6 +667,13 @@ function renderSettings() {
         ${isIOS() && !isStandalone() ? '<p class="muted">On iPhone, add Hourglass to your Home Screen first (Share → Add to Home Screen).</p>' : ''}
         <button class="btn" data-action="ics">Also add the nightly reminder to my phone's calendar</button>
       </div></div>
+
+    <div class="card"><h3>${ic('bell')} Event and schedule reminders</h3>
+      <p class="muted">The reminders new events and schedule blocks start with. You can change them on each one, and add several, like in a real calendar.</p>
+      <label>New events that have a time</label>${Rem.pickerHTML('def-event', Rem.defaultsFor(p, 'event'), 'event')}
+      <label>New all-day events</label>${Rem.pickerHTML('def-allday', Rem.defaultsFor(p, 'allday'), 'allday')}
+      <label>New schedule blocks</label>${Rem.pickerHTML('def-block', Rem.defaultsFor(p, 'block'), 'block')}
+      <p class="muted" style="margin-top:8px">Event reminders are also sent to Google Calendar and Apple Calendar. Schedule reminders come from this app only.</p></div>
 
     <p class="setgrp">Connections</p>
     <div class="card"><h3>Linked Google accounts</h3>
@@ -728,10 +764,13 @@ const actions = {
   'cal-next': () => { state.calMonth = new Date(state.calMonth.getFullYear(), state.calMonth.getMonth() + 1, 1); renderCalendar(); },
   'cal-today': () => { const n = new Date(); state.calMonth = new Date(n.getFullYear(), n.getMonth(), 1); state.calSel = todayISO(); renderCalendar(); },
   'cal-pick': b => { state.calSel = b.dataset.date; renderCalendar(); },
+  'edit-event': b => { state.editingEvent = b.dataset.id; ['#ev-rem'].forEach(q => $(q)?.remove()); renderCalendar(); $('#ev-form')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); },
+  'edit-event-cancel': () => { state.editingEvent = null; const t = $('#d-title'), tm = $('#d-time'); if (t) t.value = ''; if (tm) tm.value = ''; $('#ev-rem')?.remove(); renderCalendar(); },
   'del-deadline': async b => {
     const d = state.deadlines.find(x => x.id === b.dataset.id);
     if (!d || !confirm(`Delete “${d.title}”?${state.profile?.linked?.calendar ? ' It will also be removed from your Google Calendar.' : ''}`)) return;
     toast(gcalNote(await removeDeadline(d)));
+    scheduleQueue();
   },
   chip: b => AI.ask(b.dataset.text),
   theme: async b => { applyTheme(b.dataset.t); await patchProfile({ theme: b.dataset.t }); renderSettings(); },
@@ -787,7 +826,8 @@ const actions = {
   logout: () => { G.forgetAllTokens(); signOut(auth); },
   'delete-account': deleteAccount,
   ...AI.aiActions,
-  ...Plan.planActions
+  ...Plan.planActions,
+  ...Rem.actions
 };
 function readAlertForm() {
   const f = $('form[data-form="alerts"]');
@@ -820,10 +860,21 @@ const forms = {
   deadline: async f => {
     const title = f.title.value.trim();
     if (!title) return;
+    let reminders = []; try { reminders = JSON.parse(f.reminders.value || '[]'); } catch {}
+    if (state.editingEvent) { // saving changes to an event
+      const d = state.deadlines.find(x => x.id === state.editingEvent);
+      state.editingEvent = null;
+      let msg = 'Changes saved ✓';
+      if (d) { try { await updateEvent(d, { title, date: f.date.value, time: f.time.value, reminders }); } catch (e) { msg = `Saved here, but Google Calendar failed: ${e.message}`; } }
+      f.title.value = ''; f.time.value = ''; $('#ev-rem')?.remove();
+      renderCalendar(); scheduleQueue(); toast(msg);
+      return;
+    }
     let msg = 'Event added ✓';
-    try { await addDeadline({ title, date: f.date.value, time: f.time.value, gcal: !!f.gcal?.checked }); }
+    try { await addDeadline({ title, date: f.date.value, time: f.time.value, gcal: !!f.gcal?.checked, reminders }); }
     catch (e) { msg = `Saved here, but Google Calendar failed: ${e.message}`; }
     f.title.value = ''; f.time.value = '';
+    const box = $('#ev-rem'); if (box) Rem.setPicker(box, Rem.defaultsFor(state.profile, 'allday'), 'allday'); // a new form starts from your defaults
     toast(msg);
   },
   name: async f => { await patchProfile({ displayName: f.name.value.trim() }); renderNav(); toast('Name saved.'); },
@@ -858,3 +909,17 @@ document.addEventListener('input', e => {
   if (e.target.matches('#tab-ai textarea[name=q]')) { e.target.style.height = 'auto'; e.target.style.height = Math.min(e.target.scrollHeight, 150) + 'px'; }
 });
 window.addEventListener('online', () => state.user && flushQueue());
+
+// Switching an event between "with a time" and "all day" swaps the reminder choices.
+document.addEventListener('input', e => {
+  if (e.target.id !== 'd-time') return;
+  const box = $('#ev-rem'); if (!box) return;
+  const kind = e.target.value ? 'event' : 'allday';
+  if (box.dataset.kind !== kind) Rem.setPicker(box, Rem.defaultsFor(state.profile, kind), kind);
+});
+// Settings: the reminders new events and schedule blocks start with.
+document.addEventListener('remchange', e => {
+  const { id, list } = e.detail || {};
+  if (!id || !id.startsWith('def-') || !state.profile) return;
+  patchProfile({ defaults: { ...(state.profile.defaults || {}), [id.slice(4)]: list } }).then(() => toast('Default saved ✓')).catch(() => toast("Couldn't save that."));
+});

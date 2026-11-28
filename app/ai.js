@@ -380,12 +380,12 @@ const TOOLS = {
     return D.state.logs.filter(l => l.date >= start_date && l.date <= end_date && (!category || l.category === category))
       .sort((a, b) => a.date.localeCompare(b.date)).map(l => ({ date: l.date, category: l.category, hours: l.hours, rating: l.rating ?? null }));
   },
-  async add_deadline({ title, date, time }) {
+  async add_deadline({ title, date, time, reminders }) {
     validDate(date);
     if (time && !/^\d{2}:\d{2}$/.test(time)) throw new Error('Time must be HH:MM.');
     const gcal = !!D.state.profile?.linked?.calendar;
     let calendarNote = gcal ? 'Also added to Google Calendar.' : 'Google Calendar is not linked, so it is only in Hourglass.';
-    try { await D.addDeadline({ title, date, time, gcal }); }
+    try { await D.addDeadline({ title, date, time, gcal, reminders: Array.isArray(reminders) ? reminders : undefined }); }
     catch (e) { if (!gcal) throw e; calendarNote = `Saved in Hourglass, but Google Calendar failed: ${e.message}`; }
     show({ kind: 'status', text: `Added event “${title}” on ${fmtDate(date)}${time ? ' at ' + fmtTime12(time) : ''}.` });
     return { added: true, note: calendarNote };
@@ -438,8 +438,8 @@ const TOOLS = {
     if (r.deleted) show({ kind: 'status', text: `Removed from your to-do list: “${r.text}”.` });
     return r;
   },
-  async add_schedule_block({ title, days, start, end, color, note }) {
-    const r = await D.plan.addBlock({ title, days, start, end, color, note });
+  async add_schedule_block({ title, days, start, end, color, note, reminders }) {
+    const r = await D.plan.addBlock({ title, days, start, end, color, note, reminders });
     show({ kind: 'status', text: `Added to your schedule: ${r.title}, ${r.days.join('/')} ${fmtTime12(r.start)}–${fmtTime12(r.end)}.` });
     return { added: true, ...r };
   },

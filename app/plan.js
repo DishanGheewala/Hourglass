@@ -1,5 +1,6 @@
 // To-do list and weekly schedule. Both are saved on the student's own profile document, so they need no extra database setup.
 import { esc, todayISO, fmtDate, fmtTime12 } from './util.js';
+import * as Rem from './reminders.js';
 
 let D; // dependencies from app.js: { state, patchProfile, toast, onScheduleChange }
 export function initPlan(deps) { D = deps; }
@@ -114,7 +115,7 @@ const forDay = d => D.state.schedule.filter(b => b.days.includes(d)).sort((a, b)
 
 function blockCard(b, mark) {
   return `<div class="blk sc-${esc(b.color)} ${mark === 'now' ? 'now' : ''}"><div class="when">${esc(range(b))}</div>
-    <div><b>${esc(b.title)}</b>${mark ? `<span class="badge2 ${mark === 'now' ? 'today' : ''}" style="margin-left:8px">${mark === 'now' ? 'Now' : 'Next up'}</span>` : ''}${b.note ? `<small class="muted" style="display:block">${esc(b.note)}</small>` : ''}</div>
+    <div><b>${esc(b.title)}</b>${mark ? `<span class="badge2 ${mark === 'now' ? 'today' : ''}" style="margin-left:8px">${mark === 'now' ? 'Now' : 'Next up'}</span>` : ''}${b.note ? `<small class="muted" style="display:block">${esc(b.note)}</small>` : ''}${Array.isArray(b.reminders) && b.reminders.length ? `<small class="remnote">🔔 ${esc(Rem.summary(b.reminders, 'block'))}</small>` : ''}</div>
     <button class="icon-btn" data-action="sch-edit" data-id="${esc(b.id)}" aria-label="Edit ${esc(b.title)}">${ic('edit', 'sm')}</button></div>`;
 }
 function renderScheduleTop() {
@@ -144,6 +145,7 @@ function renderScheduleForm() {
     <div class="pickrow" style="margin-top:8px"><button type="button" class="chip" data-action="sch-day-preset" data-p="weekdays">Weekdays</button><button type="button" class="chip" data-action="sch-day-preset" data-p="weekends">Weekends</button><button type="button" class="chip" data-action="sch-day-preset" data-p="all">Every day</button></div>
     <div class="row"><div><label for="sch-start">Starts</label><input id="sch-start" type="time" name="start" value="${esc(b ? b.start : '09:00')}" required></div>
       <div><label for="sch-end">Ends</label><input id="sch-end" type="time" name="end" value="${esc(b ? b.end : '10:00')}" required></div></div>
+    <label>Reminders <span class="muted">(from this app; you can add several)</span></label>${Rem.pickerHTML('blk-rem', b ? (b.reminders || []) : Rem.defaultsFor(D.state.profile, 'block'), 'block')}
     <label>Color</label><input type="hidden" name="color" value="${esc(color)}">
     <div class="pickrow" id="sch-colors">${COLORS.map(([k, n]) => `<button type="button" class="colorchip sc-${k} ${k === color ? 'on' : ''}" data-action="sch-color" data-c="${k}" aria-label="${n}"></button>`).join('')}</div>
     <label for="sch-note">Note (optional)</label><input id="sch-note" name="note" maxlength="120" value="${esc(b ? b.note || '' : '')}" placeholder="Room 204, bring calculator…">
@@ -185,7 +187,8 @@ async function saveBlock(data, id) {
   if (!/^\d{2}:\d{2}$/.test(data.start || '') || !/^\d{2}:\d{2}$/.test(data.end || '')) throw new Error('Pick a start and end time.');
   if (toMin(data.end) <= toMin(data.start)) throw new Error('The end time must be after the start time.');
   const color = COLORS.some(([k]) => k === data.color) ? data.color : 'blue';
-  const block = { id: id || newId(), title, days, start: data.start, end: data.end, color, note: String(data.note || '').trim().slice(0, 120) };
+  const reminders = Rem.norm(Array.isArray(data.reminders) ? data.reminders : Rem.defaultsFor(D.state.profile, 'block'));
+  const block = { id: id || newId(), title, days, start: data.start, end: data.end, color, note: String(data.note || '').trim().slice(0, 120), reminders };
   const i = D.state.schedule.findIndex(b => b.id === block.id);
   if (i >= 0) D.state.schedule[i] = block; else D.state.schedule.push(block);
   await commit('schedule');
@@ -195,7 +198,8 @@ async function saveBlock(data, id) {
 
 export const scheduleForms = {
   block: async f => {
-    const { clash } = await saveBlock({ title: f.title.value, days: f.days.value.split(','), start: f.start.value, end: f.end.value, color: f.color.value, note: f.note.value }, editingBlock);
+    let reminders = []; try { reminders = JSON.parse(f.reminders.value || '[]'); } catch {}
+    const { clash } = await saveBlock({ title: f.title.value, days: f.days.value.split(','), start: f.start.value, end: f.end.value, color: f.color.value, note: f.note.value, reminders }, editingBlock);
     const wasEdit = !!editingBlock; editingBlock = null;
     if (!wasEdit) schedDay = parseDays(f.days.value.split(','))[0] ?? schedDay;
     renderSchedule();
@@ -232,9 +236,9 @@ export const api = {
   async setTodoDone(key, done = true) { const t = findTodo(key); if (!t) return { found: false }; await setDone(t, done); if (D.state.tab === 'todo') renderTodo(); return { found: true, text: t.text, done: t.done }; },
   async deleteTodo(key) { const t = findTodo(key); if (!t) return { deleted: false }; D.state.todos = D.state.todos.filter(x => x.id !== t.id); await commit('todos'); if (D.state.tab === 'todo') renderTodo(); return { deleted: true, text: t.text }; },
   async addBlock(o) {
-    const { block, clash } = await saveBlock({ title: o.title, days: o.days, start: normTime(o.start), end: normTime(o.end), color: o.color, note: o.note });
+    const { block, clash } = await saveBlock({ title: o.title, days: o.days, start: normTime(o.start), end: normTime(o.end), color: o.color, note: o.note, reminders: Array.isArray(o.reminders) ? o.reminders : undefined });
     if (D.state.tab === 'schedule') renderSchedule();
-    return { id: block.id, title: block.title, days: block.days.map(n => DAYS.find(d => d.n === n).s), start: block.start, end: block.end, overlaps: clash.map(c => c.title) };
+    return { id: block.id, title: block.title, days: block.days.map(n => DAYS.find(d => d.n === n).s), start: block.start, end: block.end, reminders_minutes_before: block.reminders, overlaps: clash.map(c => c.title) };
   },
   listBlocks() { return D.state.schedule.map(b => ({ id: b.id, title: b.title, days: b.days.map(n => DAYS.find(d => d.n === n).s), start: b.start, end: b.end, note: b.note || '' })); },
   async deleteBlock(key) {

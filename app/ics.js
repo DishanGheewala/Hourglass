@@ -3,6 +3,14 @@ const esc = s => String(s || '').replace(/\\/g, '\\\\').replace(/;/g, '\;').repl
 const fold = line => { const out = []; while (line.length > 74) { out.push(line.slice(0, 74)); line = ' ' + line.slice(74); } out.push(line); return out.join('\r\n'); };
 const nextDay = iso => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); };
 
+// minutes before the start -> an iCalendar duration (a negative number means after the start)
+function isoDur(mins) {
+  const n = Math.abs(mins), d = Math.floor(n / 1440), h = Math.floor((n % 1440) / 60), mi = n % 60;
+  return 'P' + (d ? d + 'D' : '') + (h || mi || !d ? 'T' + (h ? h + 'H' : '') + (mi || (!h && !d) ? mi + 'M' : '') : '');
+}
+const trig = m => (m === 0 ? 'PT0S' : (m > 0 ? '-' : '') + isoDur(m));
+const dur = m => (m < 60 ? `${m} minutes` : m < 1440 ? `${m / 60} hour${m === 60 ? '' : 's'}` : `${Math.round(m / 1440)} day${m < 2880 ? '' : 's'}`);
+
 export function buildICS(deadlines, schedule = []) {
   const stamp = new Date().toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
   const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Hourglass//Events//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
@@ -14,7 +22,13 @@ export function buildICS(deadlines, schedule = []) {
     if (/^\d{2}:\d{2}$/.test(d.time || '')) L.push(`DTSTART:${day}T${d.time.replace(':', '')}00`, 'DURATION:PT30M');
     else L.push(`DTSTART;VALUE=DATE:${day}`, `DTEND;VALUE=DATE:${nextDay(d.date).replace(/-/g, '')}`);
     const timed = /^\d{2}:\d{2}$/.test(d.time || '');
-    L.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${esc(d.title + (timed ? ' starts in 30 minutes' : ' is tomorrow'))}`, timed ? 'TRIGGER:-PT30M' : 'TRIGGER:-P1D', 'END:VALARM', 'END:VEVENT');
+    // Events saved before reminders existed keep the old alert; new ones use exactly the reminders chosen.
+    const rem = Array.isArray(d.reminders) ? d.reminders : [timed ? 30 : 900];
+    for (const m of [...new Set(rem)].filter(Number.isInteger).slice(0, 5)) {
+      const text = m === 0 ? `${d.title} starts now` : m < 0 ? `Today: ${d.title}` : timed ? `${d.title} starts in ${dur(m)}` : `${d.title} is ${m < 1440 ? 'tomorrow' : 'coming up'}`;
+      L.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${esc(text)}`, `TRIGGER:${trig(m)}`, 'END:VALARM');
+    }
+    L.push('END:VEVENT');
   }
   // weekly schedule blocks repeat every week on their days
   const CODE = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
