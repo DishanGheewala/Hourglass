@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#5b5bf0">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icon.svg">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <style>
 :root{
@@ -93,13 +93,16 @@ section[role=tabpanel]{padding-top:10px;animation:rise .25s ease both}
 .okline{color:var(--ok);font-weight:600;font-size:14px}
 .stack{display:grid;gap:10px;margin-top:12px}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:end}
-.row>*{flex:1 1 140px}
+.row>*{flex:1 1 140px;min-width:0}
 
 /* ---- form controls ---- */
 label{display:block;font-weight:600;font-size:14px;margin:14px 0 6px}
 .check{display:flex;gap:10px;align-items:center;font-weight:500}
-input,select,textarea{width:100%;padding:12px 14px;border-radius:14px;border:1.5px solid var(--line);background:var(--bg);transition:border-color .15s,box-shadow .15s}
+input,select,textarea{width:100%;min-width:0;max-width:100%;padding:12px 14px;border-radius:14px;border:1.5px solid var(--line);background:var(--bg);transition:border-color .15s,box-shadow .15s}
 input:focus,select:focus,textarea:focus{outline:none;border-color:var(--brand);box-shadow:0 0 0 4px color-mix(in srgb,var(--brand) 18%,transparent)}
+input[type=date],input[type=time]{min-height:50px;-webkit-appearance:none;appearance:none;display:block;text-align:left}
+select{min-height:50px}
+input[type=date]::-webkit-date-and-time-value,input[type=time]::-webkit-date-and-time-value{text-align:left;min-height:1.4em}
 input[type=checkbox],input[type=radio]{width:20px;height:20px;padding:0;accent-color:var(--brand)}
 .primary{display:inline-flex;align-items:center;justify-content:center;gap:8px;width:100%;margin-top:16px;min-height:50px;padding:12px 20px;border:0;border-radius:15px;font-weight:700;color:#fff;background:linear-gradient(135deg,#5b5bf0,#7c3aed);box-shadow:0 6px 18px rgba(91,91,240,.35);transition:transform .1s,box-shadow .15s}
 .primary:active{transform:scale(.985)}

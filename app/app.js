@@ -601,7 +601,7 @@ async function testPush() {
 }
 async function notify(title, body) {
   if ('Notification' in window && Notification.permission === 'granted' && document.hidden) {
-    try { const reg = await swReg(); await reg.showNotification(title, { body, icon: 'icon.svg', tag: 'hg-reply' }); return; } catch {}
+    try { const reg = await swReg(); await reg.showNotification(title, { body, icon: 'icon-192.png', tag: 'hg-reply' }); return; } catch {}
   }
   toast(title);
 }
@@ -666,7 +666,7 @@ function renderSettings() {
           ? `<p class="okline">${ic('check', 'sm')} Alerts are on for this device, even when the app is closed.</p><button class="btn" data-action="push-test">Send me a test alert</button>`
           : `<button class="primary" style="margin-top:4px" data-action="push-on">${ic('bell')} Turn on alerts for this device</button>`}
         ${isIOS() && !isStandalone() ? '<p class="muted">On iPhone, add Hourglass to your Home Screen first (Share → Add to Home Screen).</p>' : ''}
-        <button class="btn" data-action="ics">Also add the nightly reminder to my phone's calendar</button>
+        <button class="btn" data-action="ics">Add the reminder to my phone's calendar</button>
       </div></div>
 
     <div class="card"><h3>${ic('bell')} Event and schedule reminders</h3>
