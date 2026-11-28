@@ -140,8 +140,8 @@ function renderScheduleForm() {
   el.innerHTML = `<form data-form="block" class="card" id="sch-card"><h3>${ic(b ? 'edit' : 'plus')} ${b ? 'Edit this block' : 'Add to your schedule'}</h3>
     <label for="sch-title">What is it?</label><input id="sch-title" name="title" maxlength="80" placeholder="Math class, Study, Practice…" value="${esc(b ? b.title : '')}" required>
     <label>Days</label><input type="hidden" name="days" value="${days.join(',')}">
-    <div class="pickrow" id="sch-days">${DAYS.map(d => `<button type="button" class="chip ${days.includes(d.n) ? 'on' : ''}" data-action="sch-day-toggle" data-d="${d.n}" data-cat="schedule">${d.s}</button>`).join('')}
-      <button type="button" class="chip" data-action="sch-day-preset" data-p="weekdays">Weekdays</button><button type="button" class="chip" data-action="sch-day-preset" data-p="weekends">Weekends</button><button type="button" class="chip" data-action="sch-day-preset" data-p="all">Every day</button></div>
+    <div class="pickrow" id="sch-days">${DAYS.map(d => `<button type="button" class="chip ${days.includes(d.n) ? 'on' : ''}" data-action="sch-day-toggle" data-d="${d.n}" data-cat="schedule">${d.s}</button>`).join('')}</div>
+    <div class="pickrow" style="margin-top:8px"><button type="button" class="chip" data-action="sch-day-preset" data-p="weekdays">Weekdays</button><button type="button" class="chip" data-action="sch-day-preset" data-p="weekends">Weekends</button><button type="button" class="chip" data-action="sch-day-preset" data-p="all">Every day</button></div>
     <div class="row"><div><label for="sch-start">Starts</label><input id="sch-start" type="time" name="start" value="${esc(b ? b.start : '09:00')}" required></div>
       <div><label for="sch-end">Ends</label><input id="sch-end" type="time" name="end" value="${esc(b ? b.end : '10:00')}" required></div></div>
     <label>Color</label><input type="hidden" name="color" value="${esc(color)}">
