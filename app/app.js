@@ -15,6 +15,7 @@ import { chartSVG } from './charts.js';
 import { buildICS } from './ics.js';
 import * as G from './google.js';
 import * as AI from './ai.js';
+import * as Plan from './plan.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -30,6 +31,8 @@ const TABS = [
   { id: 'sleep', label: 'Sleep', long: 'Sleep trend', icon: 'moon', cat: 'sleep' },
   { id: 'work', label: 'Study', long: 'Study / Work trend', icon: 'work', cat: 'work' },
   { id: 'free', label: 'Free', long: 'Free time trend', icon: 'sun', cat: 'free' },
+  { id: 'todo', label: 'To-do', long: 'To-do list', icon: 'todo', cat: 'todo' },
+  { id: 'schedule', label: 'Schedule', long: 'Schedule', icon: 'clock', cat: 'schedule' },
   { id: 'calendar', label: 'Calendar', long: 'Calendar', icon: 'cal' },
   { id: 'ai', label: 'AI', long: 'AI assistant', icon: 'ai' },
   { id: 'settings', label: 'Settings', long: 'Settings', icon: 'set' }
@@ -43,7 +46,7 @@ const DEFAULT_ALERT = { time: '20:30', label: 'Time to log your day: sleep, stud
 const tzName = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 const state = {
-  user: null, profile: null, logs: [], deadlines: [], alerts: [], pushOn: false,
+  user: null, profile: null, logs: [], deadlines: [], alerts: [], todos: [], schedule: [], pushOn: false,
   tab: 'log', cat: 'sleep', range: { sleep: '30', work: '30', free: '30' },
   calMonth: new Date(new Date().getFullYear(), new Date().getMonth(), 1), calSel: todayISO()
 };
@@ -231,6 +234,7 @@ async function doAuth(form) {
 let unsubs = [];
 function stopListeners() { unsubs.forEach(u => u()); unsubs = []; }
 
+Plan.initPlan({ state, patchProfile: p => patchProfile(p), toast, onScheduleChange: () => scheduleFeed() });
 AI.initAI({
   db, state, CATS, toast, patchProfile: p => patchProfile(p),
   saveLog: (c, d, h, r) => saveLog(c, d, h, r),
@@ -238,6 +242,7 @@ AI.initAI({
   addDeadline: d => addDeadline(d),
   deleteDeadline: d => removeDeadline(d),
   setAlerts: a => saveAlerts(a),
+  plan: Plan.api, planContext: () => Plan.planContext(),
   pushEnabled: () => state.pushOn,
   notify: (title, body) => notify(title, body),
   markAI: () => { if (state.tab !== 'ai') $$('[data-tab="ai"]').forEach(b => b.classList.add('badge')); }
@@ -247,7 +252,7 @@ if (auth) {
   onAuthStateChanged(auth, async user => {
     stopListeners();
     if (!user) {
-      state.user = null; state.profile = null; state.logs = []; state.deadlines = []; state.alerts = [];
+      state.user = null; state.profile = null; state.logs = []; state.deadlines = []; state.alerts = []; state.todos = []; state.schedule = [];
       AI.resetAI();
       setAuthMode('login');
       show('auth');
@@ -267,6 +272,8 @@ if (auth) {
         snap = await getDoc(uref());
       }
       state.profile = snap.data();
+      state.todos = Array.isArray(state.profile.todos) ? state.profile.todos : [];
+      state.schedule = Array.isArray(state.profile.schedule) ? state.profile.schedule : [];
       applyTheme(state.profile.theme || document.documentElement.dataset.theme);
       await loadAlerts();
       renderNav();
@@ -322,9 +329,12 @@ function setTab(tab) {
   if (tab === 'log') { renderLogSkeleton(); renderLogTop(); renderLogForm(); renderLogList(); }
   else if (CATS[tab]) renderTrend(tab);
   else if (tab === 'calendar') renderCalendar();
+  else if (tab === 'todo') Plan.renderTodo();
+  else if (tab === 'schedule') Plan.renderSchedule();
   else if (tab === 'ai') { $$('[data-tab="ai"]').forEach(b => b.classList.remove('badge')); const l = $('#ai-log'); l.scrollTop = l.scrollHeight; }
   else if (tab === 'settings') renderSettings();
   window.scrollTo({ top: 0 });
+  $('#nav-bottom [aria-selected="true"]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
 }
 function renderData() {
   if (state.tab === 'log') { renderLogTop(); renderLogList(); }
@@ -582,7 +592,7 @@ function randomToken() { const b = new Uint8Array(24); crypto.getRandomValues(b)
 async function writeFeed() {
   const t = state.profile?.calToken;
   if (!t) return;
-  await setDoc(doc(db, 'feeds', t), { uid: state.user.uid, ics: buildICS(state.deadlines), updatedAt: serverTimestamp() });
+  await setDoc(doc(db, 'feeds', t), { uid: state.user.uid, ics: buildICS(state.deadlines, state.schedule), updatedAt: serverTimestamp() });
 }
 function scheduleFeed() {
   if (!state.profile?.calToken) return;
@@ -776,7 +786,8 @@ const actions = {
   'research-start': startResearch,
   logout: () => { G.forgetAllTokens(); signOut(auth); },
   'delete-account': deleteAccount,
-  ...AI.aiActions
+  ...AI.aiActions,
+  ...Plan.planActions
 };
 function readAlertForm() {
   const f = $('form[data-form="alerts"]');
@@ -827,6 +838,9 @@ const forms = {
       toast('Password changed.');
     } catch (e) { toast(e.code === 'auth/invalid-credential' || e.code === 'auth/wrong-password' ? 'Your current password is wrong.' : 'Could not change the password.'); }
   },
+  todo: f => Plan.planForms.todo(f),
+  todoedit: f => Plan.planForms.todoedit(f),
+  block: f => Plan.planForms.block(f),
   ai: async f => { const t = f.q.value.trim(); if (!t && !AI.hasAttachments()) return; f.q.value = ''; f.q.style.height = ''; await AI.ask(t, AI.takeAttachments()); }
 };
 document.addEventListener('submit', async e => {

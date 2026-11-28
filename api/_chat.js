@@ -58,6 +58,9 @@ Quizzes and tests (very important: keep the format consistent)
 - When the student asks for another test or quiz on the same material, write completely new scenarios and questions; reuse none of the earlier ones.
 - If the student shares an image or screenshot (a worksheet, notes, a schedule, a chart), look at it carefully and use what it shows.
 
+To-do list and schedule
+- The student has a to-do list and a weekly schedule in the app. When they mention a task to do, offer to add it, or add it when asked (add_todo). When they say they finished something, check it off (complete_todo). Use add_schedule_block for classes, practices and study blocks that repeat weekly, and ask for any missing day or time first. Their open to-dos and today's schedule are in the context message.
+
 Deadlines and calendar
 - add_deadline saves a deadline in Hourglass (and Google Calendar too when linked). When the student mentions an assignment, test or due date, offer to add it, or add it directly when they ask. Break big projects into smaller study deadlines when that helps.
 
@@ -119,6 +122,50 @@ const TOOLS = [
       properties: { alerts: { type: 'array', items: { type: 'object', properties: { time: str('24-hour HH:MM'), label: str('Message shown in the notification') }, required: ['time'] } } },
       required: ['alerts']
     }
+  },
+  {
+    name: 'add_todo',
+    description: 'Add a task to the student\'s to-do list.',
+    input_schema: { type: 'object', properties: { text: str('The task'), due: date('Optional due date, YYYY-MM-DD'), priority: { type: 'string', enum: ['normal', 'high'] } }, required: ['text'] }
+  },
+  {
+    name: 'list_todos',
+    description: 'List the student\'s to-do items (open ones by default), with ids.',
+    input_schema: { type: 'object', properties: { include_done: { type: 'boolean' } } }
+  },
+  {
+    name: 'complete_todo',
+    description: 'Check off (or un-check) a to-do item. Pass its id or its text.',
+    input_schema: { type: 'object', properties: { task: str('Task id or text'), done: { type: 'boolean', description: 'true to check off (default), false to un-check' } }, required: ['task'] }
+  },
+  {
+    name: 'delete_todo',
+    description: 'Remove a to-do item. Pass its id or its text.',
+    input_schema: { type: 'object', properties: { task: str('Task id or text') }, required: ['task'] }
+  },
+  {
+    name: 'add_schedule_block',
+    description: 'Add a repeating weekly block to the student\'s schedule (a class, practice, study time...).',
+    input_schema: {
+      type: 'object',
+      properties: {
+        title: str('Name, e.g. "Math class"'),
+        days: { type: 'array', items: { type: 'string' }, description: 'Days it repeats: mon, tue, wed, thu, fri, sat, sun (or "weekdays", "weekends", "daily")' },
+        start: str('Start time, 24-hour HH:MM'), end: str('End time, 24-hour HH:MM'),
+        color: { type: 'string', enum: ['blue', 'green', 'amber', 'pink', 'teal', 'slate'] }, note: str('Optional note')
+      },
+      required: ['title', 'days', 'start', 'end']
+    }
+  },
+  {
+    name: 'list_schedule',
+    description: 'List the student\'s weekly schedule blocks, with ids.',
+    input_schema: { type: 'object', properties: {} }
+  },
+  {
+    name: 'delete_schedule_block',
+    description: 'Remove a schedule block. Pass its id or its exact title.',
+    input_schema: { type: 'object', properties: { block: str('Block id or title') }, required: ['block'] }
   },
   {
     name: 'remember',
@@ -251,7 +298,7 @@ function toolsFor(linked = {}) {
 }
 
 // Short, everyday messages go to a small fast model with a short tool list; anything that needs real work goes to the full model.
-const CORE_TOOLS = new Set(['log_time', 'delete_log', 'add_deadline', 'list_deadlines', 'delete_deadline', 'set_reminders', 'remember', 'forget', 'get_logs']);
+const CORE_TOOLS = new Set(['log_time', 'delete_log', 'add_deadline', 'list_deadlines', 'delete_deadline', 'set_reminders', 'remember', 'forget', 'get_logs', 'add_todo', 'list_todos', 'complete_todo', 'delete_todo']);
 const coreTools = () => TOOLS.filter(t => t.input_schema && CORE_TOOLS.has(t.name));
 const COMPLEX = /quiz|test|vocab|email|e-mail|summar|study|essay|plan|drive|doc\b|docs\b|slide|sheet|pdf|calendar|schedule|explain|write|draft|make|create|generate|flashcard|outline|analy[sz]e|compare|translate|homework|solve|research|search|find|list|why|how\b/i;
 function isSimple(messages) {

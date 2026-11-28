@@ -4,6 +4,7 @@
 
 - **Log** sleep (with morning sleepiness 1–10), study/work (with productivity 1–10) and free time, and delete any day's log.
 - **Trend graphs** for sleep, study/work and free time.
+- **To-do list** (check tasks off) and a **weekly schedule** you build yourself; the schedule also shows in the Apple Calendar link.
 - **Calendar** of deadlines, synced to Google Calendar and subscribable from Apple Calendar.
 - **AI assistant** (Claude) that chats normally, learns your habits, writes polished emails, summarizes Gmail,
   tells you when someone replies, makes study guides and quizzes from any Google Drive file, and sets deadlines.

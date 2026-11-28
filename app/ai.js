@@ -328,8 +328,9 @@ function contextText() {
     `Logs, last 14 days:\n${rows.join('\n') || 'none yet'}`,
     `Total days ever logged: ${new Set(st.logs.map(l => l.date)).size}.`,
     `Upcoming deadlines:\n${dls.join('\n') || 'none'}`,
-    `Notes you saved about the student:\n${notes.map(n => '- ' + n).join('\n') || 'none yet'}`
-  ].join('\n\n');
+    `Notes you saved about the student:\n${notes.map(n => '- ' + n).join('\n') || 'none yet'}`,
+    D.planContext ? D.planContext() : ''
+  ].filter(Boolean).join('\n\n');
 }
 
 // ---------- tools (run in the browser) ----------
@@ -419,6 +420,34 @@ const TOOLS = {
     if (i < 0) return { deleted: false };
     notes.splice(i, 1); await saveNotes();
     return { deleted: true };
+  },
+  async add_todo({ text, due, priority }) {
+    if (due) validDate(due);
+    const t = await D.plan.addTodo({ text, due, pri: priority });
+    show({ kind: 'status', text: `Added to your to-do list: “${t.text}”${t.due ? ` (due ${fmtDate(t.due)})` : ''}.` });
+    return { added: true, ...t };
+  },
+  async list_todos({ include_done }) { return D.plan.listTodos(!!include_done); },
+  async complete_todo({ task, done }) {
+    const r = await D.plan.setTodoDone(task, done !== false);
+    if (r.found) show({ kind: 'status', text: `${r.done ? 'Checked off' : 'Unchecked'}: “${r.text}”.` });
+    return r;
+  },
+  async delete_todo({ task }) {
+    const r = await D.plan.deleteTodo(task);
+    if (r.deleted) show({ kind: 'status', text: `Removed from your to-do list: “${r.text}”.` });
+    return r;
+  },
+  async add_schedule_block({ title, days, start, end, color, note }) {
+    const r = await D.plan.addBlock({ title, days, start, end, color, note });
+    show({ kind: 'status', text: `Added to your schedule: ${r.title}, ${r.days.join('/')} ${fmtTime12(r.start)}–${fmtTime12(r.end)}.` });
+    return { added: true, ...r };
+  },
+  async list_schedule() { return D.plan.listBlocks(); },
+  async delete_schedule_block({ block }) {
+    const r = await D.plan.deleteBlock(block);
+    if (r.deleted) show({ kind: 'status', text: `Removed from your schedule: “${r.title}”.` });
+    return r;
   },
   async gmail_search({ query: q, max_results }) { needs('gmail'); setWorking('Searching Gmail…'); return G.gmailSearch(q, max_results); },
   async gmail_read({ message_id }) { needs('gmail'); setWorking('Reading an email…'); return G.gmailRead(message_id); },
