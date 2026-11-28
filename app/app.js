@@ -501,7 +501,7 @@ function renderCalendar() {
       ${Rem.pickerHTML('ev-rem', remList, kind)}
       <p class="muted" style="margin-top:6px">Alerts come from this app${L.calendar ? ', Google Calendar' : ''}${state.profile?.calToken ? ' and Apple Calendar' : ''}.</p>
       ${L.calendar && !ed ? '<label class="check"><input type="checkbox" name="gcal" checked> Also add a copy to my Google Calendar</label>' : ''}
-      ${state.profile?.calToken ? `<label class="check"><input type="checkbox" name="apple" ${ed && ed.apple === false ? '' : 'checked'}> Also add a copy to my Apple Calendar</label>` : ''}
+      ${state.profile?.calToken && !ed ? '<label class="check"><input type="checkbox" name="apple" checked> Also add a copy to my Apple Calendar</label>' : ''}
       <button class="primary">${ic(ed ? 'check' : 'plus')} ${ed ? 'Save changes' : 'Add event'}</button>
       ${ed ? '<button type="button" class="btn" style="margin-top:10px;width:100%" data-action="edit-event-cancel">Cancel</button>' : ''}</form>
     <div class="card"><h3>Upcoming</h3>${up.length ? up.map(row).join('') : `<div class="empty">${ic('cal')}<p>No upcoming events.</p></div>`}</div>
