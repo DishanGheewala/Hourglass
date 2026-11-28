@@ -16,7 +16,7 @@ export function buildICS(deadlines, schedule = []) {
   const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Hourglass//Events//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
     'X-WR-CALNAME:Hourglass', 'REFRESH-INTERVAL;VALUE=DURATION:PT1H', 'X-PUBLISHED-TTL:PT1H'];
   for (const d of deadlines) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(d.date || '')) continue;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d.date || '') || d.apple === false) continue; // left out when the student unticked "add to Apple Calendar"
     const day = d.date.replace(/-/g, '');
     L.push('BEGIN:VEVENT', `UID:${d.id}@hourglass`, `DTSTAMP:${stamp}`, `SUMMARY:${esc(d.title)}`);
     if (/^\d{2}:\d{2}$/.test(d.time || '')) L.push(`DTSTART:${day}T${d.time.replace(':', '')}00`, 'DURATION:PT30M');

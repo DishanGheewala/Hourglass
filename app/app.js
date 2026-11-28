@@ -499,26 +499,27 @@ function renderCalendar() {
       <div><label for="d-time">Time (optional)</label><input id="d-time" type="time" name="time" value="${esc(keep.time)}"></div></div>
       <label>Reminders <span class="muted">(you can add several)</span></label>
       ${Rem.pickerHTML('ev-rem', remList, kind)}
-      <p class="muted" style="margin-top:6px">Alerts come from this app${L.calendar ? ', Google Calendar' : ''} and Apple Calendar (if you subscribed).</p>
+      <p class="muted" style="margin-top:6px">Alerts come from this app${L.calendar ? ', Google Calendar' : ''}${state.profile?.calToken ? ' and Apple Calendar' : ''}.</p>
       ${L.calendar && !ed ? '<label class="check"><input type="checkbox" name="gcal" checked> Also add a copy to my Google Calendar</label>' : ''}
+      ${state.profile?.calToken ? `<label class="check"><input type="checkbox" name="apple" ${ed && ed.apple === false ? '' : 'checked'}> Also add a copy to my Apple Calendar</label>` : ''}
       <button class="primary">${ic(ed ? 'check' : 'plus')} ${ed ? 'Save changes' : 'Add event'}</button>
       ${ed ? '<button type="button" class="btn" style="margin-top:10px;width:100%" data-action="edit-event-cancel">Cancel</button>' : ''}</form>
     <div class="card"><h3>Upcoming</h3>${up.length ? up.map(row).join('') : `<div class="empty">${ic('cal')}<p>No upcoming events.</p></div>`}</div>
     ${old.length ? `<div class="card"><h3>Past</h3>${old.map(row).join('')}</div>` : ''}
     <p class="muted" style="text-align:center">Want these on your iPhone? Settings → Apple Calendar.</p>`;
 }
-async function addDeadline({ title, date, time, gcal, reminders }) {
+async function addDeadline({ title, date, time, gcal, reminders, apple = true }) {
   const rem = Rem.norm(Array.isArray(reminders) ? reminders : Rem.defaultsFor(state.profile, time ? 'event' : 'allday'));
-  const ref = await addDoc(dlCol(), { title, date, time: time || '', reminders: rem, createdAt: serverTimestamp() });
+  const ref = await addDoc(dlCol(), { title, date, time: time || '', reminders: rem, apple: apple !== false, createdAt: serverTimestamp() });
   if (gcal) {
     const ev = await G.addCalendarEvent({ title, date, time, reminders: rem });
     if (ev && ev.id) await updateDoc(ref, { gcalId: ev.id }).catch(() => {}); // remember it so deleting here deletes it there too
   }
 }
 // Saves changes to an event here and, if it is also in Google Calendar, there too.
-async function updateEvent(d, { title, date, time, reminders }) {
+async function updateEvent(d, { title, date, time, reminders, apple }) {
   const rem = Rem.norm(reminders);
-  await updateDoc(doc(dlCol(), d.id), { title, date, time: time || '', reminders: rem });
+  await updateDoc(doc(dlCol(), d.id), { title, date, time: time || '', reminders: rem, ...(apple === undefined ? {} : { apple }) });
   if (d.gcalId && state.profile?.linked?.calendar) await G.updateCalendarEvent(d.gcalId, { title, date, time, reminders: rem });
 }
 // Deletes an event here and, if it was copied to Google Calendar, there too.
@@ -865,13 +866,13 @@ const forms = {
       const d = state.deadlines.find(x => x.id === state.editingEvent);
       state.editingEvent = null;
       let msg = 'Changes saved ✓';
-      if (d) { try { await updateEvent(d, { title, date: f.date.value, time: f.time.value, reminders }); } catch (e) { msg = `Saved here, but Google Calendar failed: ${e.message}`; } }
+      if (d) { try { await updateEvent(d, { title, date: f.date.value, time: f.time.value, reminders, apple: f.apple ? f.apple.checked : undefined }); } catch (e) { msg = `Saved here, but Google Calendar failed: ${e.message}`; } }
       f.title.value = ''; f.time.value = ''; $('#ev-rem')?.remove();
       renderCalendar(); scheduleQueue(); toast(msg);
       return;
     }
     let msg = 'Event added ✓';
-    try { await addDeadline({ title, date: f.date.value, time: f.time.value, gcal: !!f.gcal?.checked, reminders }); }
+    try { await addDeadline({ title, date: f.date.value, time: f.time.value, gcal: !!f.gcal?.checked, reminders, apple: f.apple ? f.apple.checked : true }); }
     catch (e) { msg = `Saved here, but Google Calendar failed: ${e.message}`; }
     f.title.value = ''; f.time.value = '';
     const box = $('#ev-rem'); if (box) Rem.setPicker(box, Rem.defaultsFor(state.profile, 'allday'), 'allday'); // a new form starts from your defaults
