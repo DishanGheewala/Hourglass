@@ -306,7 +306,10 @@ th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line)}
 .blk{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;padding:12px 8px 12px 14px;border-radius:16px;background:color-mix(in srgb,var(--sc) 10%,var(--card));border-left:5px solid var(--sc);margin:10px 0}
 .blk .when{font-weight:700;font-size:14px;color:var(--sc);white-space:nowrap}
 .blk.now{box-shadow:0 0 0 2px var(--sc)}
-.weekgrid{display:grid;grid-template-columns:repeat(7,minmax(132px,1fr));gap:8px;overflow-x:auto;padding-bottom:4px}
+.weekgrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}
+.wcol{min-width:0}
+.wb{min-width:0}
+@media (max-width:760px){.weekgrid{grid-template-columns:1fr;gap:4px}.wcol{display:flex;gap:12px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--line)}.wcol:last-child{border-bottom:0}.wcol h4{width:40px;flex:none;margin:6px 0 0}.wb{display:flex;flex-wrap:wrap;gap:6px;flex:1;align-items:flex-start}.wblk{margin:0}}
 .wcol h4{font-size:13px;margin:0 0 6px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
 .wcol.today h4{color:var(--c,var(--brand))}
 .wblk{font-size:12.5px;padding:6px 8px;border-radius:10px;border-left:4px solid var(--sc);background:color-mix(in srgb,var(--sc) 10%,var(--card));margin-bottom:6px;cursor:pointer;overflow-wrap:anywhere}

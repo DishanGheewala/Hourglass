@@ -130,7 +130,7 @@ function renderScheduleTop() {
       ${blocks.length ? blocks.map(b => blockCard(b, schedDay === today && nowMin >= toMin(b.start) && nowMin < toMin(b.end) ? 'now' : b.id === nextId ? 'next' : '')).join('')
         : `<div class="empty">${ic('clock')}<p>Nothing scheduled for ${esc(dayName)}.</p></div>`}
     </div>
-    <div class="card"><h3>${ic('cal')} Whole week</h3><div class="weekgrid">${DAYS.map(d => `<div class="wcol ${d.n === today ? 'today' : ''}"><h4>${d.s}</h4>${forDay(d.n).map(b => `<div class="wblk sc-${esc(b.color)}" data-action="sch-edit" data-id="${esc(b.id)}" role="button" tabindex="0"><b>${esc(fmtTime12(b.start))}</b><br>${esc(b.title)}</div>`).join('') || '<span class="muted">–</span>'}</div>`).join('')}</div></div>`;
+    <div class="card"><h3>${ic('cal')} Whole week</h3><div class="weekgrid">${DAYS.map(d => `<div class="wcol ${d.n === today ? 'today' : ''}"><h4>${d.s}</h4><div class="wb">${forDay(d.n).map(b => `<div class="wblk sc-${esc(b.color)}" data-action="sch-edit" data-id="${esc(b.id)}" role="button" tabindex="0"><b>${esc(fmtTime12(b.start))}</b><br>${esc(b.title)}</div>`).join('') || '<span class="muted">–</span>'}</div></div>`).join('')}</div></div>`;
 }
 function renderScheduleForm() {
   const el = $('#sch-form'); if (!el) return;
