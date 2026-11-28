@@ -564,11 +564,16 @@ async function checkPushOn() {
   state.pushOn = false;
   if (!pushSupported() || Notification.permission !== 'granted') return;
   try {
-    const reg = await swReg();
-    const sub = await reg.pushManager.getSubscription();
+    await swReg();
+    const reg = await navigator.serviceWorker.ready; // wait until the service worker is running; checking too early can wrongly say "no subscription"
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) { // permission was already given but the phone dropped the subscription (it happens): quietly make a new one
+      const kr = await fetch('/api/push-key'); const kj = await kr.json().catch(() => ({}));
+      if (kr.ok && kj.key) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(kj.key) });
+    }
     state.pushOn = !!sub;
     if (sub) { await saveSub(sub); scheduleQueue(); }
-  } catch {}
+  } catch (e) { console.warn('alerts check', e); }
   if (state.tab === 'settings') renderSettings();
 }
 const b64ToBytes = s => { const p = '='.repeat((4 - (s.length % 4)) % 4); const raw = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(raw, c => c.charCodeAt(0)); };
