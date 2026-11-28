@@ -327,7 +327,7 @@ function contextText() {
     `Reminder alerts: ${(st.alerts || []).map(a => `${a.time}${a.label ? ` "${a.label}"` : ''}`).join(', ') || 'none'}.`,
     `Logs, last 14 days:\n${rows.join('\n') || 'none yet'}`,
     `Total days ever logged: ${new Set(st.logs.map(l => l.date)).size}.`,
-    `Upcoming deadlines:\n${dls.join('\n') || 'none'}`,
+    `Upcoming events and deadlines on the Hourglass calendar:\n${dls.join('\n') || 'none'}`,
     `Notes you saved about the student:\n${notes.map(n => '- ' + n).join('\n') || 'none yet'}`,
     D.planContext ? D.planContext() : ''
   ].filter(Boolean).join('\n\n');
@@ -387,7 +387,7 @@ const TOOLS = {
     let calendarNote = gcal ? 'Also added to Google Calendar.' : 'Google Calendar is not linked, so it is only in Hourglass.';
     try { await D.addDeadline({ title, date, time, gcal }); }
     catch (e) { if (!gcal) throw e; calendarNote = `Saved in Hourglass, but Google Calendar failed: ${e.message}`; }
-    show({ kind: 'status', text: `Added deadline “${title}” on ${fmtDate(date)}${time ? ' at ' + fmtTime12(time) : ''}.` });
+    show({ kind: 'status', text: `Added event “${title}” on ${fmtDate(date)}${time ? ' at ' + fmtTime12(time) : ''}.` });
     return { added: true, note: calendarNote };
   },
   async list_deadlines({ include_past }) {
@@ -396,9 +396,9 @@ const TOOLS = {
   },
   async delete_deadline({ id }) {
     const d = D.state.deadlines.find(x => x.id === id);
-    if (!d) return { deleted: false, reason: 'No deadline with that id.' };
+    if (!d) return { deleted: false, reason: 'No event with that id.' };
     const g = await D.deleteDeadline(d);
-    show({ kind: 'status', text: `Deleted deadline “${d.title}”${g === 'deleted' ? ' (and from Google Calendar)' : ''}.` });
+    show({ kind: 'status', text: `Deleted event “${d.title}”${g === 'deleted' ? ' (and from Google Calendar)' : ''}.` });
     return { deleted: true, google_calendar: g };
   },
   async set_reminders({ alerts }) {

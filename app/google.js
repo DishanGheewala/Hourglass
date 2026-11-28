@@ -111,15 +111,16 @@ export async function deleteCalendarEvent(id) {
   try { await gfetch('calendar', `${CAL}/${encodeURIComponent(id)}`, { method: 'DELETE' }); }
   catch (e) { if (!/\b(404|410)\b/.test(String(e.message))) throw e; }
 }
-// For deadlines made before Hourglass remembered the event: look for "Due: <title>" on that day.
+// For events made before Hourglass remembered the Google event: look for "<title>" (or the older "Due: <title>") on that day.
 export async function findDeadlineEvent(title, date) {
   const p = new URLSearchParams({
     timeMin: new Date(`${date}T00:00:00`).toISOString(), timeMax: new Date(`${addDays(date, 1)}T00:00:00`).toISOString(),
     singleEvents: 'true', maxResults: '50', q: title
   });
   const r = await gfetch('calendar', `${CAL}?${p}`);
-  const want = `Due: ${title}`.trim().toLowerCase();
-  const hit = (r.items || []).find(e => String(e.summary || '').trim().toLowerCase() === want);
+  const t = String(title).trim().toLowerCase();
+  const items = r.items || [];
+  const hit = items.find(e => String(e.summary || '').trim().toLowerCase() === `due: ${t}`) || items.find(e => String(e.summary || '').trim().toLowerCase() === t);
   return hit ? hit.id : null;
 }
 

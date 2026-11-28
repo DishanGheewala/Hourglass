@@ -38,7 +38,7 @@ const TABS = [
   { id: 'settings', label: 'Settings', long: 'Settings', icon: 'set' }
 ];
 const SERVICES = {
-  calendar: { name: 'Google Calendar', icon: 'cal', note: 'The assistant can read your calendar and add deadlines and study sessions.' },
+  calendar: { name: 'Google Calendar', icon: 'cal', note: 'The assistant can read your calendar and add events and study sessions.' },
   gmail: { name: 'Gmail', icon: 'mail', note: 'The assistant can read and summarize your email, write emails for you to send, and tell you when someone replies.' },
   drive: { name: 'Google Drive', icon: 'drive', note: 'The assistant can read your Docs, Slides, Sheets, PDFs and Word files to make study material, and save new Docs.' }
 };
@@ -309,7 +309,7 @@ function startListeners() {
       .sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')));
     renderData();
     scheduleFeed();
-  }, () => toast('Could not load your deadlines.')));
+  }, () => toast('Could not load your events.')));
 }
 
 // ---------- navigation ----------
@@ -459,7 +459,7 @@ function renderCalendar() {
   for (let i = 0; i < offset; i++) cells += '<button class="day blank" tabindex="-1" aria-hidden="true"></button>';
   for (let d = 1; d <= dim; d++) {
     const iso = `${y}-${pad(m + 1)}-${pad(d)}`;
-    cells += `<button class="day ${iso === today ? 'today' : ''} ${iso === state.calSel ? 'sel' : ''}" data-action="cal-pick" data-date="${iso}" aria-label="${esc(fmtDate(iso))}${has.has(iso) ? ', has a deadline' : ''}">${d}${has.has(iso) ? '<span class="dot"></span>' : ''}</button>`;
+    cells += `<button class="day ${iso === today ? 'today' : ''} ${iso === state.calSel ? 'sel' : ''}" data-action="cal-pick" data-date="${iso}" aria-label="${esc(fmtDate(iso))}${has.has(iso) ? ', has an event' : ''}">${d}${has.has(iso) ? '<span class="dot"></span>' : ''}</button>`;
   }
   const row = d => {
     const dt = fromISO(d.date);
@@ -471,29 +471,29 @@ function renderCalendar() {
   // Keep what the student is typing if the list refreshes while the form is open.
   const keep = { t: $('#d-title')?.value || '', time: $('#d-time')?.value || '' };
   $('#tab-calendar').innerHTML = `
-    <div class="pagehead"><span class="ico">${ic('cal')}</span><div><h2>Calendar</h2><p>Deadlines and due dates.</p></div></div>
+    <div class="pagehead"><span class="ico">${ic('cal')}</span><div><h2>Calendar</h2><p>Events and due dates.</p></div></div>
     <div class="card"><div class="calhead"><button class="icon-btn" data-action="cal-prev" aria-label="Previous month">${ic('left')}</button>
       <b>${esc(state.calMonth.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }))}</b>
       <span><button class="btn small" data-action="cal-today">Today</button> <button class="icon-btn" style="display:inline-grid;vertical-align:middle" data-action="cal-next" aria-label="Next month">${ic('right')}</button></span></div>
       <div class="cal">${cells}</div></div>
-    <form data-form="deadline" class="card"><h3>${ic('plus')} Add a deadline</h3>
-      <label for="d-title">What is due?</label><input id="d-title" name="title" maxlength="100" placeholder="Bio test, essay draft…" value="${esc(keep.t)}" required>
+    <form data-form="deadline" class="card"><h3>${ic('plus')} Add an event</h3>
+      <label for="d-title">What is the event?</label><input id="d-title" name="title" maxlength="100" placeholder="Bio test, soccer practice, dentist…" value="${esc(keep.t)}" required>
       <div class="row"><div><label for="d-date">Date</label><input id="d-date" type="date" name="date" value="${esc(state.calSel)}" required></div>
       <div><label for="d-time">Time (optional)</label><input id="d-time" type="time" name="time" value="${esc(keep.time)}"></div></div>
       ${L.calendar ? '<label class="check"><input type="checkbox" name="gcal" checked> Also add a copy to my Google Calendar</label>' : ''}
-      <button class="primary">${ic('plus')} Add deadline</button></form>
-    <div class="card"><h3>Upcoming</h3>${up.length ? up.map(row).join('') : `<div class="empty">${ic('cal')}<p>No upcoming deadlines.</p></div>`}</div>
+      <button class="primary">${ic('plus')} Add event</button></form>
+    <div class="card"><h3>Upcoming</h3>${up.length ? up.map(row).join('') : `<div class="empty">${ic('cal')}<p>No upcoming events.</p></div>`}</div>
     ${old.length ? `<div class="card"><h3>Past</h3>${old.map(row).join('')}</div>` : ''}
     <p class="muted" style="text-align:center">Want these on your iPhone? Settings → Apple Calendar.</p>`;
 }
 async function addDeadline({ title, date, time, gcal }) {
   const ref = await addDoc(dlCol(), { title, date, time: time || '', createdAt: serverTimestamp() });
   if (gcal) {
-    const ev = await G.addCalendarEvent({ title: `Due: ${title}`, date, time });
+    const ev = await G.addCalendarEvent({ title, date, time });
     if (ev && ev.id) await updateDoc(ref, { gcalId: ev.id }).catch(() => {}); // remember it so deleting here deletes it there too
   }
 }
-// Deletes a deadline here and, if it was copied to Google Calendar, there too.
+// Deletes an event here and, if it was copied to Google Calendar, there too.
 // Returns what happened to the Google Calendar copy: 'none' | 'deleted' | 'not linked' | 'failed: ...'.
 async function removeDeadline(d) {
   let gcal = 'none';
@@ -646,7 +646,7 @@ function renderSettings() {
         ${L[k] ? `<button class="btn small danger" data-action="unlink" data-svc="${k}">Unlink</button>` : `<button class="btn small" data-action="link" data-svc="${k}">Link</button>`}</div>`).join('')}
       <p class="muted" style="margin-top:8px">Google may ask you to confirm again about once an hour. That's normal.</p></div>
     <div class="card"><h3>${ic('cal')} Apple Calendar (iPhone, iPad, Mac)</h3>
-      <p class="muted">Free. Your Hourglass deadlines show up in Apple Calendar and update by themselves, with an alert the day before.</p>
+      <p class="muted">Free. Your Hourglass events and schedule show up in Apple Calendar and update by themselves.</p>
       <div class="stack"><button class="btn" data-action="apple-sub">Subscribe on this device</button><button class="btn" data-action="apple-copy">Copy the calendar link</button></div>
       <details><summary>How to add it by hand</summary><p class="muted">On iPhone: Settings → Apps → Calendar → Calendar Accounts → Add Account → Other → Add Subscribed Calendar, then paste the link. Keep the link private: anyone with it can see your deadlines.</p></details></div>
     <div class="card"><h3>${ic('ai')} What the assistant remembers</h3>
@@ -686,7 +686,7 @@ async function startResearch() {
 }
 // Deletes everything in the app. Rows already in the research spreadsheet are not touched.
 async function deleteAccount() {
-  const pw = await askPassword('Delete your account?', 'This permanently deletes your logs, deadlines, chats, reminders and account from Hourglass. It cannot be undone. Enter your password to continue.');
+  const pw = await askPassword('Delete your account?', 'This permanently deletes your logs, events, chats, reminders and account from Hourglass. It cannot be undone. Enter your password to continue.');
   if (!pw) return;
   const user = state.user;
   await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, pw));
@@ -820,7 +820,7 @@ const forms = {
   deadline: async f => {
     const title = f.title.value.trim();
     if (!title) return;
-    let msg = 'Deadline added ✓';
+    let msg = 'Event added ✓';
     try { await addDeadline({ title, date: f.date.value, time: f.time.value, gcal: !!f.gcal?.checked }); }
     catch (e) { msg = `Saved here, but Google Calendar failed: ${e.message}`; }
     f.title.value = ''; f.time.value = '';

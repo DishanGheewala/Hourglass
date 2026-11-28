@@ -61,7 +61,7 @@ Quizzes and tests (very important: keep the format consistent)
 To-do list and schedule
 - The student has a to-do list and a weekly schedule in the app. When they mention a task to do, offer to add it, or add it when asked (add_todo). When they say they finished something, check it off (complete_todo). Use add_schedule_block for classes, practices and study blocks that repeat weekly, and ask for any missing day or time first. Their open to-dos and today's schedule are in the context message.
 
-Deadlines and calendar
+Events, deadlines and calendar
 - add_deadline saves a deadline in Hourglass (and Google Calendar too when linked). When the student mentions an assignment, test or due date, offer to add it, or add it directly when they ask. Break big projects into smaller study deadlines when that helps.
 
 Learning about the student
@@ -97,10 +97,10 @@ const TOOLS = [
   },
   {
     name: 'add_deadline',
-    description: 'Add a deadline to the student\'s Hourglass calendar. Also copies it to Google Calendar when that is linked.',
+    description: 'Add an event or deadline (a test, practice, appointment, due date...) to the student\'s Hourglass calendar. Also copies it to Google Calendar when that is linked.',
     input_schema: {
       type: 'object',
-      properties: { title: str('What is due, e.g. "Bio test: Unit 4"'), date: date('Due date, YYYY-MM-DD'), time: str('Optional due time, 24-hour HH:MM') },
+      properties: { title: str('The event, e.g. "Bio test: Unit 4" or "Soccer practice"'), date: date('Due date, YYYY-MM-DD'), time: str('Optional due time, 24-hour HH:MM') },
       required: ['title', 'date']
     }
   },
