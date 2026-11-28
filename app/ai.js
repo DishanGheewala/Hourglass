@@ -811,7 +811,7 @@ async function checkReplies() {
         chat.display.push({ kind: 'notice', from: m.from, subject: e.subject, body: body.slice(0, 5000) });
         chat.pending.push(`${emailOnly(m.from)} replied to the student's email "${e.subject}" (Gmail message id ${m.id}). Their reply:\n${body.slice(0, 8000)}`);
         found++;
-        D.notify(`${emailOnly(m.from)} responded to your email`, body.slice(0, 140));
+        if (!((D.state.profile.mailNotified || {})[e.threadId] || []).includes(m.id)) D.notify(`${emailOnly(m.from)} responded to your email`, body.slice(0, 140)); // skip if the phone was already alerted
       }
       if (seen.size !== (e.seen || []).length) { e.seen = [...seen]; changed = true; }
     }

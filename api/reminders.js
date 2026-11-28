@@ -3,7 +3,8 @@
 // so alerts arrive even when the app is closed.
 import { sendNotification } from 'web-push';
 import { sendError } from './_lib.js';
-import { listDocs, patchData } from './_fs.js';
+import { listDocs, patchData, getData } from './_fs.js';
+import { refreshAccess, newReplies } from './_gmail.js';
 import { getVapid, vapidSubject } from './_push.js';
 
 export const config = { maxDuration: 60 };
@@ -28,7 +29,7 @@ export default async function handler(req, res) {
     if (!secret || given !== secret) return res.status(401).json({ error: 'bad key' });
     const v = await getVapid();
     const vapidDetails = { subject: vapidSubject(), publicKey: v.publicKey, privateKey: v.privateKey };
-    const users = await listDocs('users', ['alerts', 'subs', 'tz', 'sent', 'queue']);
+    const users = await listDocs('users', ['alerts', 'subs', 'tz', 'sent', 'queue', 'gmailBg', 'watched', 'mailNotified']);
     let sent = 0, failed = 0, withDevices = 0, dueCount = 0;
     const errors = [], detail = [];
     for (const u of users) {
@@ -71,6 +72,37 @@ export default async function handler(req, res) {
       if (dead.size) update.subs = subs.filter(s => !dead.has(s.endpoint));
       await patchData(`users/${u.id}`, update);
     }
-    res.status(200).json({ ok: true, sent, users: users.length, withDevices, due: dueCount, failed, ...(errors.length ? { errors } : {}), ...(req.query.debug ? { detail } : {}) });
+    // replies to emails the student sent from Hourglass (about every 3 minutes, only for students who switched this on)
+    let mail = 0;
+    if (Math.floor(Date.now() / 60000) % 3 === 0) {
+      for (const u of users) {
+        const d = u.data, subs = Array.isArray(d.subs) ? d.subs : [];
+        const since = Date.now() - 30 * 86400000;
+        const watched = (Array.isArray(d.watched) ? d.watched : []).filter(w => w && w.sentAt >= since);
+        if (!d.gmailBg || !subs.length || !watched.length) continue;
+        try {
+          const sec = (await getData(`secrets/${u.id}`)) || {};
+          if (!sec.gmailRefresh) continue;
+          let access;
+          try { access = (await refreshAccess(sec.gmailRefresh)).access_token; }
+          catch (e) { if (e.code === 'invalid_grant') { await patchData(`secrets/${u.id}`, { gmailRefresh: '' }); await patchData(`users/${u.id}`, { gmailBg: false }); } continue; } // access was cancelled or expired
+          const found = await newReplies({ watched, notified: d.mailNotified || {}, me: sec.email || '', access });
+          if (!found.length) continue;
+          const dead = new Set();
+          for (const f of found.slice(0, 5)) {
+            const payload = JSON.stringify({ title: `${f.from} replied to your email`, body: `“${f.subject}”${f.snippet ? ': ' + f.snippet : ''}`.slice(0, 200), url: '/app/', tag: 'hg-mail-' + f.id });
+            for (const s of subs) {
+              try { await sendNotification(s, payload, { vapidDetails, TTL: 3600 }); sent++; mail++; }
+              catch (e) { failed++; if (e.statusCode === 404 || e.statusCode === 410) dead.add(s.endpoint); else console.error('mail push failed', e.statusCode, e.body); }
+            }
+          }
+          const mn = { ...(d.mailNotified || {}) };
+          for (const f of found) mn[f.threadId] = [...new Set([...(mn[f.threadId] || []), f.id])].slice(-20);
+          const keep = Object.fromEntries(Object.entries(mn).filter(([k]) => watched.some(w => w.threadId === k)));
+          await patchData(`users/${u.id}`, { mailNotified: keep, ...(dead.size ? { subs: subs.filter(s => !dead.has(s.endpoint)) } : {}) });
+        } catch (e) { console.error('mail check', u.id.slice(0, 6), e.message); }
+      }
+    }
+    res.status(200).json({ ok: true, sent, mail, users: users.length, withDevices, due: dueCount, failed, ...(errors.length ? { errors } : {}), ...(req.query.debug ? { detail } : {}) });
   } catch (err) { sendError(res, err); }
 }

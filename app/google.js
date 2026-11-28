@@ -53,6 +53,26 @@ export async function getToken(service) {
   });
 }
 
+// One-time pop-up that lets the server read replies when the app is closed. Returns a code the server trades for long-term access.
+export async function requestOfflineCode() {
+  if (!googleConfigured()) throw new Error('Google linking is not set up yet (SETUP.md, step 3).');
+  await loadGsi();
+  return new Promise((resolve, reject) => {
+    const client = window.google.accounts.oauth2.initCodeClient({
+      client_id: GOOGLE_CLIENT_ID,
+      scope: SCOPES.gmail,
+      ux_mode: 'popup',
+      callback: r => {
+        if (r.error || !r.code) return reject(new Error(r.error_description || r.error || 'Google did not confirm.'));
+        if (!window.google.accounts.oauth2.hasGrantedAllScopes(r, ...SCOPES.gmail.split(' '))) return reject(new Error('Please tick every permission box Google shows, then try again.'));
+        resolve(r.code);
+      },
+      error_callback: e => reject(new Error(e?.type === 'popup_closed' ? 'The Google window was closed.' : e?.message || 'Google sign-in was blocked. Allow pop-ups and try again.'))
+    });
+    client.requestCode();
+  });
+}
+
 export function revoke(service) {
   const t = tokens[service];
   delete tokens[service];

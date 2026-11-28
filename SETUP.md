@@ -87,3 +87,13 @@ app and stay up to date. One-way (Hourglass → Apple). It needs only the publis
 - No password reset (no email is collected). The sign-up screen tells students to write their password down.
 - Emails are sent only when the student presses Send. Replies are detected while the app is open and Gmail is linked.
 - Free tiers (Firebase, Vercel, Google) have limits that can change.
+
+## Optional: email reply alerts when the app is closed
+
+Students can switch this on in Settings (needs Gmail linked and alerts on). The server then checks replies to emails sent from Hourglass about every 3 minutes and sends a notification.
+
+1. Google Cloud Console → APIs & Services → Credentials → open your OAuth 2.0 Web client → copy the **Client secret**.
+2. Vercel → your project → Settings → Environment Variables → add `GOOGLE_CLIENT_SECRET` with that value (never paste it into chat or code). Redeploy.
+3. In the OAuth consent screen, if the app is in "Testing", Google expires long-term access after 7 days; students would need to switch it on again weekly. Publishing the app ("In production") avoids that.
+
+The long-term access token is kept in a server-only collection (`secrets/{uid}`) that the browser can't read, and "Turn off" cancels it with Google.

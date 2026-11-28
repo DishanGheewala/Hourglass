@@ -686,6 +686,8 @@ function renderSettings() {
       <p class="muted">Optional. Link these so the assistant can use them when it needs to. You can unlink any time.</p>
       ${Object.entries(SERVICES).map(([k, s]) => `<div class="svcrow"><div class="si">${ic(s.icon)}</div><div><b>${esc(s.name)}</b><small>${esc(s.note)}</small></div>
         ${L[k] ? `<button class="btn small danger" data-action="unlink" data-svc="${k}">Unlink</button>` : `<button class="btn small" data-action="link" data-svc="${k}">Link</button>`}</div>`).join('')}
+      ${L.gmail ? `<div class="svcrow" style="margin-top:10px"><div class="si">${ic('bell')}</div><div><b>Email reply alerts when the app is closed</b><small>${p.gmailBg ? 'On: you get a notification when someone replies to an email you sent from Hourglass.' : 'Get a notification when someone replies to an email you sent from Hourglass, even when the app is closed. This lets Hourglass read only the replies to those emails.'}</small></div>
+        ${p.gmailBg ? '<button class="btn small danger" data-action="mail-bg-off">Turn off</button>' : '<button class="btn small" data-action="mail-bg-on">Turn on</button>'}</div>` : ''}
       <p class="muted" style="margin-top:8px">Google may ask you to confirm again about once an hour. That's normal.</p></div>
     <div class="card"><h3>${ic('cal')} Apple Calendar (iPhone, iPad, Mac)</h3>
       <p class="muted">Free. Your Hourglass events and schedule show up in Apple Calendar and update by themselves.</p>
@@ -799,7 +801,29 @@ const actions = {
     if (b.dataset.svc === 'gmail') AI.startReplyWatch();
     renderSettings();
   },
+  'mail-bg-on': async () => {
+    if (!state.pushOn && !(state.profile.subs || []).length) throw new Error('Turn on alerts for this device first (above).');
+    const code = await G.requestOfflineCode();
+    const token = await state.user.getIdToken();
+    const r = await fetch('/api/gmail-link', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ code }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'Could not turn that on.');
+    state.profile.gmailBg = true;
+    toast('Email reply alerts are on ✓');
+    renderSettings();
+  },
+  'mail-bg-off': async () => {
+    const token = await state.user.getIdToken();
+    const r = await fetch('/api/gmail-link', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ off: true }) });
+    if (!r.ok) throw new Error('Could not turn that off. Try again.');
+    state.profile.gmailBg = false;
+    toast('Turned off.');
+    renderSettings();
+  },
   unlink: async b => {
+    if (b.dataset.svc === 'gmail' && state.profile.gmailBg) { // also stop the background access
+      try { const token = await state.user.getIdToken(); await fetch('/api/gmail-link', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ off: true }) }); state.profile.gmailBg = false; } catch {}
+    }
     G.revoke(b.dataset.svc);
     await patchProfile({ linked: { ...(state.profile.linked || {}), [b.dataset.svc]: false } });
     renderSettings();
