@@ -90,7 +90,7 @@ app and stay up to date. One-way (Hourglass → Apple). It needs only the publis
 
 ## Optional: email reply alerts when the app is closed
 
-Students can switch this on in Settings (needs Gmail linked and alerts on). The server then checks replies to emails sent from Hourglass about every 3 minutes and sends a notification.
+Students can switch this on in Settings (needs Gmail linked and alerts on). The server then checks replies to emails sent from Hourglass about every minute and sends a notification.
 
 1. Google Cloud Console → APIs & Services → Credentials → open your OAuth 2.0 Web client → copy the **Client secret**.
 2. Vercel → your project → Settings → Environment Variables → add `GOOGLE_CLIENT_SECRET` with that value (never paste it into chat or code). Redeploy.

@@ -72,9 +72,9 @@ export default async function handler(req, res) {
       if (dead.size) update.subs = subs.filter(s => !dead.has(s.endpoint));
       await patchData(`users/${u.id}`, update);
     }
-    // replies to emails the student sent from Hourglass (about every 3 minutes, only for students who switched this on)
+    // replies to emails the student sent from Hourglass (every run, only for students who switched this on)
     let mail = 0;
-    if (Math.floor(Date.now() / 60000) % 3 === 0) {
+    {
       for (const u of users) {
         const d = u.data, subs = Array.isArray(d.subs) ? d.subs : [];
         const since = Date.now() - 30 * 86400000;
