@@ -141,7 +141,7 @@ function renderScheduleForm() {
     <label for="sch-title">What is it?</label><input id="sch-title" name="title" maxlength="80" placeholder="Math class, Study, Practice…" value="${esc(b ? b.title : '')}" required>
     <label>Days</label><input type="hidden" name="days" value="${days.join(',')}">
     <div class="pickrow" id="sch-days">${DAYS.map(d => `<button type="button" class="chip ${days.includes(d.n) ? 'on' : ''}" data-action="sch-day-toggle" data-d="${d.n}" data-cat="schedule">${d.s}</button>`).join('')}
-      <button type="button" class="chip" data-action="sch-day-preset" data-p="weekdays">Weekdays</button><button type="button" class="chip" data-action="sch-day-preset" data-p="all">Every day</button></div>
+      <button type="button" class="chip" data-action="sch-day-preset" data-p="weekdays">Weekdays</button><button type="button" class="chip" data-action="sch-day-preset" data-p="weekends">Weekends</button><button type="button" class="chip" data-action="sch-day-preset" data-p="all">Every day</button></div>
     <div class="row"><div><label for="sch-start">Starts</label><input id="sch-start" type="time" name="start" value="${esc(b ? b.start : '09:00')}" required></div>
       <div><label for="sch-end">Ends</label><input id="sch-end" type="time" name="end" value="${esc(b ? b.end : '10:00')}" required></div></div>
     <label>Color</label><input type="hidden" name="color" value="${esc(color)}">
@@ -209,7 +209,7 @@ export const scheduleActions = {
     const f = b.closest('form'); f.days.value = $$('#sch-days .chip.on[data-d]', f).map(x => x.dataset.d).join(',');
   },
   'sch-day-preset': b => {
-    const set = b.dataset.p === 'weekdays' ? [1, 2, 3, 4, 5] : [0, 1, 2, 3, 4, 5, 6];
+    const set = b.dataset.p === 'weekdays' ? [1, 2, 3, 4, 5] : b.dataset.p === 'weekends' ? [6, 0] : [0, 1, 2, 3, 4, 5, 6];
     const f = b.closest('form'); f.days.value = set.join(',');
     $$('#sch-days .chip[data-d]', f).forEach(x => x.classList.toggle('on', set.includes(+x.dataset.d)));
   },
