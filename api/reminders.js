@@ -29,7 +29,7 @@ export default async function handler(req, res) {
     if (!secret || given !== secret) return res.status(401).json({ error: 'bad key' });
     const v = await getVapid();
     const vapidDetails = { subject: vapidSubject(), publicKey: v.publicKey, privateKey: v.privateKey };
-    const users = await listDocs('users', ['alerts', 'subs', 'tz', 'sent', 'queue', 'gmailBg', 'watched', 'mailNotified']);
+    const users = await listDocs('users', ['alerts', 'subs', 'tz', 'sent', 'queue', 'gmailBg', 'watched', 'mailNotified', 'mailInbox']);
     let sent = 0, failed = 0, withDevices = 0, dueCount = 0;
     const errors = [], detail = [];
     for (const u of users) {
@@ -99,7 +99,10 @@ export default async function handler(req, res) {
           const mn = { ...(d.mailNotified || {}) };
           for (const f of found) mn[f.threadId] = [...new Set([...(mn[f.threadId] || []), f.id])].slice(-20);
           const keep = Object.fromEntries(Object.entries(mn).filter(([k]) => watched.some(w => w.threadId === k)));
-          await patchData(`users/${u.id}`, { mailNotified: keep, ...(dead.size ? { subs: subs.filter(s => !dead.has(s.endpoint)) } : {}) });
+          // also leave the reply itself for the app, so it shows up in the chat the next time the app opens
+          const inbox = [...(Array.isArray(d.mailInbox) ? d.mailInbox : []), ...found.map(f => ({ id: f.id, threadId: f.threadId, from: f.from, subject: f.subject, body: f.body, at: Date.now() }))];
+          const uniq = [...new Map(inbox.map(x => [x.id, x])).values()].slice(-10);
+          await patchData(`users/${u.id}`, { mailNotified: keep, mailInbox: uniq, ...(dead.size ? { subs: subs.filter(s => !dead.has(s.endpoint)) } : {}) });
         } catch (e) { console.error('mail check', u.id.slice(0, 6), e.message); }
       }
     }

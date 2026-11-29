@@ -110,7 +110,7 @@ export function resetAI() {
   renderAttach();
 }
 async function saveChat(c = chat) {
-  if (!c.messages.length) return; // a blank chat is not saved until something is said
+  if (!c.messages.length && !c.display.some(d => d.kind === 'notice')) return; // a blank chat is not saved until something is said (or an email reply arrives in it)
   if (!c.id) c.id = makeId();
   c.updatedAt = Date.now();
   const data = toData(c);
@@ -788,8 +788,33 @@ export const aiActions = {
 // ---------- watching for replies to emails sent from Hourglass ----------
 export function startReplyWatch() {
   if (replyTimer || !D.state.user) return;
-  replyTimer = setInterval(checkReplies, 120000);
+  replyTimer = setInterval(() => { consumeInbox(); checkReplies(); }, 120000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') consumeInbox(); });
+  consumeInbox();
   checkReplies();
+}
+// Replies the server already found while the app was closed: put them in the chat (no Google sign-in needed).
+let consuming = false;
+async function consumeInbox() {
+  if (consuming || !D.state.user || !D.freshProfile) return;
+  consuming = true;
+  try {
+    const p = await D.freshProfile();
+    const inbox = Array.isArray(p?.mailInbox) ? p.mailInbox : [];
+    if (!inbox.length) return;
+    const watched = (Array.isArray(p.watched) ? p.watched : []).map(w => ({ ...w, seen: [...(w.seen || [])] }));
+    let found = 0;
+    for (const m of inbox) {
+      const w = watched.find(x => x.threadId === m.threadId);
+      if (w && w.seen.includes(m.id)) continue; // already shown by the app itself
+      if (w) w.seen.push(m.id);
+      chat.display.push({ kind: 'notice', from: m.from, subject: m.subject, body: String(m.body || '').slice(0, 5000) });
+      chat.pending.push(`${m.from} replied to the student's email "${m.subject}" (Gmail message id ${m.id}). Their reply:\n${String(m.body || '').slice(0, 8000)}`);
+      found++;
+    }
+    await D.patchProfile({ watched, mailInbox: [] });
+    if (found) { render(); await saveChat(); D.markAI(); }
+  } catch (e) { console.warn('Reply inbox failed', e); } finally { consuming = false; }
 }
 let checking = false;
 async function checkReplies() {

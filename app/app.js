@@ -247,6 +247,7 @@ AI.initAI({
   plan: Plan.api, planContext: () => Plan.planContext(),
   pushEnabled: () => state.pushOn,
   notify: (title, body) => notify(title, body),
+  freshProfile: async () => (await getDoc(uref())).data(),
   markAI: () => { if (state.tab !== 'ai') $$('[data-tab="ai"]').forEach(b => b.classList.add('badge')); }
 });
 

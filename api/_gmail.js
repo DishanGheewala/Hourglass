@@ -26,19 +26,30 @@ const header = (m, name) => (m.payload?.headers || []).find(h => h.name.toLowerC
 export const emailOnly = s => ((String(s).match(/<([^>]+)>/) || [])[1] || String(s)).trim().toLowerCase();
 export const niceName = s => (String(s).replace(/<[^>]*>/, '').replace(/["']/g, '').trim() || emailOnly(s));
 
+// Plain-text body of a message (first text/plain part, else the HTML with tags removed), without the quoted older emails.
+const b64 = s => Buffer.from(String(s || '').replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
+function findPart(p, type) { if (!p) return ''; if (p.mimeType === type && p.body?.data) return b64(p.body.data); for (const c of p.parts || []) { const r = findPart(c, type); if (r) return r; } return ''; }
+export function bodyText(payload) {
+  let t = findPart(payload, 'text/plain');
+  if (!t) t = findPart(payload, 'text/html').replace(/<(style|script)[\s\S]*?<\/\1>/gi, '').replace(/<br\s*\/?>|<\/p>|<\/div>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+  const lines = t.replace(/\r/g, '').split('\n'), keep = [];
+  for (const l of lines) { if (/^On .{5,200}wrote:\s*$/.test(l) || /^-{2,}\s*Original Message/i.test(l) || /^>/.test(l)) break; keep.push(l); }
+  return keep.join('\n').trim().slice(0, 4000);
+}
+
 // Messages in the watched threads that someone else wrote and the student hasn't been told about yet.
 export async function newReplies({ watched, notified = {}, me, access, fetchImpl = fetch }) {
   const out = [];
   for (const w of watched) {
     if (!w.threadId) continue;
     let t;
-    try { t = await gmail(access, `threads/${encodeURIComponent(w.threadId)}?format=metadata&metadataHeaders=From&metadataHeaders=Subject`, fetchImpl); }
+    try { t = await gmail(access, `threads/${encodeURIComponent(w.threadId)}?format=full`, fetchImpl); }
     catch (e) { if (e.status === 404) continue; throw e; }
     const told = new Set([...(notified[w.threadId] || []), ...(w.seen || [])]);
     for (const m of t.messages || []) {
       const from = header(m, 'from');
       if (told.has(m.id) || emailOnly(from) === me.toLowerCase() || (m.labelIds || []).includes('SENT')) continue;
-      out.push({ threadId: w.threadId, id: m.id, from: niceName(from), subject: w.subject || header(m, 'subject'), snippet: (m.snippet || '').slice(0, 140) });
+      out.push({ threadId: w.threadId, id: m.id, from: niceName(from), subject: w.subject || header(m, 'subject'), snippet: (m.snippet || '').slice(0, 140), body: bodyText(m.payload) || (m.snippet || '') });
     }
   }
   return out;
