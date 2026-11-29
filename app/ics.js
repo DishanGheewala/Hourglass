@@ -21,6 +21,7 @@ export function buildICS(deadlines, schedule = []) {
     L.push('BEGIN:VEVENT', `UID:${d.id}@hourglass`, `DTSTAMP:${stamp}`, `SUMMARY:${esc(d.title)}`);
     if (/^\d{2}:\d{2}$/.test(d.time || '')) L.push(`DTSTART:${day}T${d.time.replace(':', '')}00`, 'DURATION:PT30M');
     else L.push(`DTSTART;VALUE=DATE:${day}`, `DTEND;VALUE=DATE:${nextDay(d.date).replace(/-/g, '')}`);
+    if (d.repeat === 'yearly') L.push('RRULE:FREQ=YEARLY'); // same day every year
     const timed = /^\d{2}:\d{2}$/.test(d.time || '');
     // Events saved before reminders existed keep the old alert; new ones use exactly the reminders chosen.
     const rem = Array.isArray(d.reminders) ? d.reminders : [timed ? 30 : 900];

@@ -80,8 +80,13 @@ export function buildQueue({ events = [], schedule = [], now = Date.now() }) {
     if (!rem.length || !/^\d{4}-\d{2}-\d{2}$/.test(e.date || '')) continue;
     const timed = /^\d{2}:\d{2}$/.test(e.time || '');
     const [Y, M, D] = e.date.split('-').map(Number), [h, mi] = timed ? e.time.split(':').map(Number) : [0, 0];
-    const start = new Date(Y, M - 1, D, h, mi).getTime();
-    for (const m of rem) { const at = start - m * 60000; if (at > now && at <= limit) out.push({ at, key: `e:${e.id}:${m}`, text: startText(e.title, m, timed ? e.time : '') }); }
+    // a yearly event also has an occurrence this year and next (Feb 29 only in leap years, like Google and Apple do)
+    const years = e.repeat === 'yearly' ? [new Date(now).getFullYear(), new Date(now).getFullYear() + 1].filter(y => y >= Y) : [Y];
+    for (const y of years) {
+      if (new Date(y, M - 1, D).getMonth() !== M - 1) continue;
+      const start = new Date(y, M - 1, D, h, mi).getTime();
+      for (const m of rem) { const at = start - m * 60000; if (at > now && at <= limit) out.push({ at, key: `e:${e.id}:${m}${e.repeat === 'yearly' ? ':' + y : ''}`, text: startText(e.title, m, timed ? e.time : '') }); }
+    }
   }
   for (const b of schedule) {
     const rem = norm(b.reminders);

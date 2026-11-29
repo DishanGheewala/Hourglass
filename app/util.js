@@ -4,6 +4,14 @@ export const pad = n => String(n).padStart(2, '0');
 export const toISO = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 export const fromISO = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 export const todayISO = () => toISO(new Date());
+// Events that repeat every year: the date they next fall on (on or after `from`), or null. Feb 29 only counts in leap years.
+export const validDay = iso => fromISO(iso).getMonth() + 1 === +iso.slice(5, 7);
+export function nextOcc(d, from) {
+  if (d.repeat !== 'yearly') return d.date;
+  const md = d.date.slice(5);
+  for (let y = Math.max(+from.slice(0, 4), +d.date.slice(0, 4)); y < +from.slice(0, 4) + 9; y++) { const iso = `${y}-${md}`; if (iso >= d.date && iso >= from && validDay(iso)) return iso; }
+  return null;
+}
 export const addDays = (iso, n) => { const d = fromISO(iso); d.setDate(d.getDate() + n); return toISO(d); };
 export const daysBetween = (a, b) => Math.round((fromISO(b) - fromISO(a)) / 86400000);
 export const localDT = d => `${toISO(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}:00`;
