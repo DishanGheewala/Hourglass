@@ -25,7 +25,7 @@ export function buildICS(deadlines, schedule = []) {
     // Events saved before reminders existed keep the old alert; new ones use exactly the reminders chosen.
     const rem = Array.isArray(d.reminders) ? d.reminders : [timed ? 30 : 900];
     for (const m of [...new Set(rem)].filter(Number.isInteger).slice(0, 5)) {
-      const text = m === 0 ? `${d.title} starts now` : m < 0 ? `Today: ${d.title}` : timed ? `${d.title} starts in ${dur(m)}` : `${d.title} is ${m < 1440 ? 'tomorrow' : 'coming up'}`;
+      const text = timed && m === 0 ? `${d.title} starts now` : m <= 0 ? `Today: ${d.title}` : timed ? `${d.title} starts in ${dur(m)}` : `${d.title} is ${m < 1440 ? 'tomorrow' : 'coming up'}`;
       L.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${esc(text)}`, `TRIGGER:${trig(m)}`, 'END:VALARM');
     }
     L.push('END:VEVENT');
