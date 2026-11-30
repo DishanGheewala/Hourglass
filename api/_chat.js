@@ -100,7 +100,7 @@ const TOOLS = [
     description: 'Add an event or deadline (a test, practice, appointment, due date...) to the student\'s Hourglass calendar. Also copies it to Google Calendar when that is linked.',
     input_schema: {
       type: 'object',
-      properties: { title: str('The event, e.g. "Bio test: Unit 4" or "Soccer practice"'), date: date('Date, YYYY-MM-DD'), time: str('Optional start time, 24-hour HH:MM'), reminders: { type: 'array', items: { type: 'integer' }, description: 'Optional reminders, as minutes before the start (e.g. [30, 1440] = 30 minutes and 1 day before). Leave out to use the student\'s defaults.' }, repeat: { type: 'string', enum: ['yearly'], description: 'Set to "yearly" for an event that happens on the same date every year (birthdays, anniversaries). Leave out for a one-time event.' } },
+      properties: { title: str('The event, e.g. "Bio test: Unit 4" or "Soccer practice"'), date: date('Date, YYYY-MM-DD'), time: str('Optional start time, 24-hour HH:MM'), reminders: { type: 'array', items: { type: 'integer' }, description: 'Optional reminders, as minutes before the start (e.g. [30, 1440] = 30 minutes and 1 day before). Leave out to use the student\'s defaults.' }, repeat: { type: 'string', enum: ['yearly', 'monthly', 'biweekly'], description: '"yearly" = same date every year (birthdays), "monthly" = same day every month, "biweekly" = every 2 weeks. Leave out for a one-time event.' } },
       required: ['title', 'date']
     }
   },

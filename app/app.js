@@ -9,7 +9,7 @@ import {
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 import { firebaseConfig, RESEARCH_URL, STUDY_KEY, ID_DOMAIN } from './config.js';
 import {
-  esc, pad, todayISO, addDays, fromISO, fmtDate, fmtHM, fmtTime12, normalizeId, validId, genCode, windowStats, nextOcc, validDay
+  esc, pad, todayISO, addDays, fromISO, fmtDate, fmtHM, fmtTime12, normalizeId, validId, genCode, windowStats, nextOcc, validDay, occursOn, normRepeat, REPEATS
 } from './util.js';
 import { chartSVG } from './charts.js';
 import { buildICS } from './ics.js';
@@ -468,8 +468,8 @@ function renderCalendar() {
   const offset = new Date(y, m, 1).getDay();
   const dim = new Date(y, m + 1, 0).getDate();
   const today = todayISO();
-  const has = new Set(state.deadlines.filter(d => d.repeat !== 'yearly').map(d => d.date));
-  for (const d of state.deadlines) { if (d.repeat !== 'yearly') continue; const iso = `${y}-${d.date.slice(5)}`; if (iso >= d.date && iso.slice(0, 7) === `${y}-${pad(m + 1)}` && validDay(iso)) has.add(iso); }
+  const has = new Set();
+  for (const d of state.deadlines) for (let n = 1; n <= dim; n++) { const iso = `${y}-${pad(m + 1)}-${pad(n)}`; if (occursOn(d, iso)) has.add(iso); }
   let cells = ['S', 'M', 'T', 'W', 'T', 'F', 'S'].map(d => `<div class="dow">${d}</div>`).join('');
   for (let i = 0; i < offset; i++) cells += '<button class="day blank" tabindex="-1" aria-hidden="true"></button>';
   for (let d = 1; d <= dim; d++) {
@@ -479,7 +479,7 @@ function renderCalendar() {
   const row = ({ d, on }) => {
     const dt = fromISO(on);
     const soon = on >= today && on <= addDays(today, 3);
-    return `<div class="dl ${soon ? 'soon' : ''}"><div class="when"><b>${dt.getDate()}</b><span>${dt.toLocaleDateString(undefined, { month: 'short' })}</span></div><div><b>${esc(d.title)}</b><small>${esc(fmtDate(on))}${d.time ? ' · ' + esc(fmtTime12(d.time)) : ''}${d.repeat === 'yearly' ? ' · every year' : ''}</small>${Array.isArray(d.reminders) && d.reminders.length ? `<small class="remnote">🔔 ${esc(Rem.summary(d.reminders, d.time ? 'event' : 'allday'))}</small>` : ''}</div><button class="icon-btn" data-action="edit-event" data-id="${esc(d.id)}" aria-label="Edit ${esc(d.title)}">${ic('edit', 'sm')}</button><button class="icon-btn" data-action="del-deadline" data-id="${esc(d.id)}" aria-label="Delete ${esc(d.title)}">${ic('trash', 'sm')}</button></div>`;
+    return `<div class="dl ${soon ? 'soon' : ''}"><div class="when"><b>${dt.getDate()}</b><span>${dt.toLocaleDateString(undefined, { month: 'short' })}</span></div><div><b>${esc(d.title)}</b><small>${esc(fmtDate(on))}${d.time ? ' · ' + esc(fmtTime12(d.time)) : ''}${REPEATS[d.repeat] ? ' · ' + REPEATS[d.repeat].label : ''}</small>${Array.isArray(d.reminders) && d.reminders.length ? `<small class="remnote">🔔 ${esc(Rem.summary(d.reminders, d.time ? 'event' : 'allday'))}</small>` : ''}</div><button class="icon-btn" data-action="edit-event" data-id="${esc(d.id)}" aria-label="Edit ${esc(d.title)}">${ic('edit', 'sm')}</button><button class="icon-btn" data-action="del-deadline" data-id="${esc(d.id)}" aria-label="Delete ${esc(d.title)}">${ic('trash', 'sm')}</button></div>`;
   };
   const withOn = state.deadlines.map(d => ({ d, on: nextOcc(d, today) }));
   const up = withOn.filter(x => x.on && x.on >= today).sort((a, b) => (a.on + (a.d.time || '')).localeCompare(b.on + (b.d.time || '')));
@@ -500,7 +500,7 @@ function renderCalendar() {
       <label for="d-title">What is the event?</label><input id="d-title" name="title" maxlength="100" placeholder="Bio test, soccer practice, dentist…" value="${esc(keep.t)}" required>
       <div class="row"><div><label for="d-date">Date</label><input id="d-date" type="date" name="date" value="${esc(keep.date || state.calSel)}" required></div>
       <div><label for="d-time">Time (optional)</label><input id="d-time" type="time" name="time" value="${esc(keep.time)}"></div></div>
-      <label for="d-repeat">Repeat</label><select id="d-repeat" name="repeat"><option value="">Doesn't repeat</option><option value="yearly" ${keep.rep === 'yearly' ? 'selected' : ''}>Every year on this date</option></select>
+      <label for="d-repeat">Repeat</label><select id="d-repeat" name="repeat"><option value="">Doesn't repeat</option><option value="biweekly" ${keep.rep === 'biweekly' ? 'selected' : ''}>Every 2 weeks (biweekly)</option><option value="monthly" ${keep.rep === 'monthly' ? 'selected' : ''}>Every month on this day</option><option value="yearly" ${keep.rep === 'yearly' ? 'selected' : ''}>Every year on this date</option></select>
       <label>Reminders <span class="muted">(you can add several)</span></label>
       ${Rem.pickerHTML('ev-rem', remList, kind)}
       <p class="muted" style="margin-top:6px">Alerts come from this app${L.calendar ? ', Google Calendar' : ''}${state.profile?.calToken ? ' and Apple Calendar' : ''}.</p>
@@ -514,7 +514,7 @@ function renderCalendar() {
 }
 async function addDeadline({ title, date, time, gcal, reminders, apple = true, repeat = '' }) {
   const rem = Rem.norm(Array.isArray(reminders) ? reminders : Rem.defaultsFor(state.profile, time ? 'event' : 'allday'));
-  const ref = await addDoc(dlCol(), { title, date, time: time || '', reminders: rem, apple: apple !== false, repeat: repeat === 'yearly' ? 'yearly' : '', createdAt: serverTimestamp() });
+  const ref = await addDoc(dlCol(), { title, date, time: time || '', reminders: rem, apple: apple !== false, repeat: normRepeat(repeat), createdAt: serverTimestamp() });
   if (gcal) {
     const ev = await G.addCalendarEvent({ title, date, time, reminders: rem, repeat });
     if (ev && ev.id) await updateDoc(ref, { gcalId: ev.id }).catch(() => {}); // remember it so deleting here deletes it there too
@@ -523,8 +523,8 @@ async function addDeadline({ title, date, time, gcal, reminders, apple = true, r
 // Saves changes to an event here and, if it is also in Google Calendar, there too.
 async function updateEvent(d, { title, date, time, reminders, apple, repeat = '' }) {
   const rem = Rem.norm(reminders);
-  await updateDoc(doc(dlCol(), d.id), { title, date, time: time || '', reminders: rem, repeat: repeat === 'yearly' ? 'yearly' : '', ...(apple === undefined ? {} : { apple }) });
-  if (d.gcalId && state.profile?.linked?.calendar) await G.updateCalendarEvent(d.gcalId, { title, date, time, reminders: rem, repeat: repeat === 'yearly' ? 'yearly' : '' });
+  await updateDoc(doc(dlCol(), d.id), { title, date, time: time || '', reminders: rem, repeat: normRepeat(repeat), ...(apple === undefined ? {} : { apple }) });
+  if (d.gcalId && state.profile?.linked?.calendar) await G.updateCalendarEvent(d.gcalId, { title, date, time, reminders: rem, repeat: normRepeat(repeat) });
 }
 // Deletes an event here and, if it was copied to Google Calendar, there too.
 // Returns what happened to the Google Calendar copy: 'none' | 'deleted' | 'not linked' | 'failed: ...'.

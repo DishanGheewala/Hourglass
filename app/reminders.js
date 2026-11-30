@@ -1,5 +1,5 @@
 // Reminders for events and schedule blocks: the choices, the picker, and the queue of upcoming push alerts.
-import { esc, fmtTime12 } from './util.js';
+import { esc, fmtTime12, toISO, occursOn, addDays, REPEATS } from './util.js';
 
 // [minutes before the start, label]. Negative means after midnight on the day (all-day events).
 export const TIMED = [[0, 'At the time of the event'], [5, '5 minutes before'], [10, '10 minutes before'], [15, '15 minutes before'], [30, '30 minutes before'], [60, '1 hour before'], [120, '2 hours before'], [1440, '1 day before'], [2880, '2 days before'], [10080, '1 week before']];
@@ -80,12 +80,14 @@ export function buildQueue({ events = [], schedule = [], now = Date.now() }) {
     if (!rem.length || !/^\d{4}-\d{2}-\d{2}$/.test(e.date || '')) continue;
     const timed = /^\d{2}:\d{2}$/.test(e.time || '');
     const [Y, M, D] = e.date.split('-').map(Number), [h, mi] = timed ? e.time.split(':').map(Number) : [0, 0];
-    // a yearly event also has an occurrence this year and next (Feb 29 only in leap years, like Google and Apple do)
-    const years = e.repeat === 'yearly' ? [new Date(now).getFullYear(), new Date(now).getFullYear() + 1].filter(y => y >= Y) : [Y];
-    for (const y of years) {
-      if (new Date(y, M - 1, D).getMonth() !== M - 1) continue;
-      const start = new Date(y, M - 1, D, h, mi).getTime();
-      for (const m of rem) { const at = start - m * 60000; if (at > now && at <= limit) out.push({ at, key: `e:${e.id}:${m}${e.repeat === 'yearly' ? ':' + y : ''}`, text: startText(e.title, m, timed ? e.time : '') }); }
+    // a repeating event: every date it falls on from yesterday to a bit past the horizon (reminders can be up to 4 weeks early)
+    const dates = [];
+    if (REPEATS[e.repeat]) { const t0 = toISO(new Date(now)); for (let i = -1; i <= HORIZON_DAYS + 29; i++) { const iso = addDays(t0, i); if (occursOn(e, iso)) dates.push(iso); } }
+    else dates.push(e.date);
+    for (const iso of dates) {
+      const [y, mo, da] = iso.split('-').map(Number);
+      const start = new Date(y, mo - 1, da, h, mi).getTime();
+      for (const m of rem) { const at = start - m * 60000; if (at > now && at <= limit) out.push({ at, key: `e:${e.id}:${m}${REPEATS[e.repeat] ? ':' + iso.replace(/-/g, '') : ''}`, text: startText(e.title, m, timed ? e.time : '') }); }
     }
   }
   for (const b of schedule) {

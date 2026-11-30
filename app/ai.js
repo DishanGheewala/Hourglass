@@ -3,7 +3,7 @@
 import { doc, getDoc, setDoc, deleteDoc, collection, getDocs, query, orderBy, limit, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 import * as G from './google.js';
 import * as Local from './local-ai.js';
-import { esc, todayISO, addDays, fmtDate, fmtHM, fmtTime12, nextOcc } from './util.js';
+import { esc, todayISO, addDays, fmtDate, fmtHM, fmtTime12, nextOcc, REPEATS, normRepeat } from './util.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const MAX_STEPS = 25;
@@ -316,7 +316,7 @@ function contextText() {
   for (const l of logs) (byDay[l.date] ||= {})[l.category] = l;
   const fmt = (l, k) => !l ? '-' : `${fmtHM(l.hours)}${l.rating != null ? ` (${k} ${l.rating}/10)` : ''}`;
   const rows = Object.keys(byDay).sort().map(d => `${d}: sleep ${fmt(byDay[d].sleep, 'sleepiness')}; study/work ${fmt(byDay[d].work, 'productivity')}; free ${fmt(byDay[d].free)}`);
-  const dls = st.deadlines.map(d => ({ d, on: nextOcc(d, today) })).filter(x => x.on && x.on >= today).sort((p, q) => p.on.localeCompare(q.on)).slice(0, 15).map(({ d, on }) => `${on}${d.time ? ' ' + d.time : ''}: ${d.title}${d.repeat === 'yearly' ? ' (repeats every year)' : ''} [id ${d.id}]`);
+  const dls = st.deadlines.map(d => ({ d, on: nextOcc(d, today) })).filter(x => x.on && x.on >= today).sort((p, q) => p.on.localeCompare(q.on)).slice(0, 15).map(({ d, on }) => `${on}${d.time ? ' ' + d.time : ''}: ${d.title}${REPEATS[d.repeat] ? ` (repeats ${REPEATS[d.repeat].label})` : ''} [id ${d.id}]`);
   const L = p.linked || {};
   const linked = ['calendar', 'gmail', 'drive'].filter(k => L[k]).join(', ') || 'none';
   return [
@@ -385,14 +385,14 @@ const TOOLS = {
     if (time && !/^\d{2}:\d{2}$/.test(time)) throw new Error('Time must be HH:MM.');
     const gcal = !!D.state.profile?.linked?.calendar;
     let calendarNote = gcal ? 'Also added to Google Calendar.' : 'Google Calendar is not linked, so it is only in Hourglass.';
-    try { await D.addDeadline({ title, date, time, gcal, reminders: Array.isArray(reminders) ? reminders : undefined, repeat: repeat === 'yearly' ? 'yearly' : '' }); }
+    try { await D.addDeadline({ title, date, time, gcal, reminders: Array.isArray(reminders) ? reminders : undefined, repeat: normRepeat(repeat) }); }
     catch (e) { if (!gcal) throw e; calendarNote = `Saved in Hourglass, but Google Calendar failed: ${e.message}`; }
     show({ kind: 'status', text: `Added event “${title}” on ${fmtDate(date)}${time ? ' at ' + fmtTime12(time) : ''}.` });
     return { added: true, note: calendarNote };
   },
   async list_deadlines({ include_past }) {
     const t = todayISO();
-    return D.state.deadlines.map(d => ({ d, on: nextOcc(d, t) })).filter(x => include_past || (x.on && x.on >= t)).map(({ d, on }) => ({ id: d.id, title: d.title, date: on || d.date, time: d.time || null, repeats: d.repeat === 'yearly' ? 'every year' : 'no' }));
+    return D.state.deadlines.map(d => ({ d, on: nextOcc(d, t) })).filter(x => include_past || (x.on && x.on >= t)).map(({ d, on }) => ({ id: d.id, title: d.title, date: on || d.date, time: d.time || null, repeats: REPEATS[d.repeat] ? REPEATS[d.repeat].label : 'no' }));
   },
   async delete_deadline({ id }) {
     const d = D.state.deadlines.find(x => x.id === id);

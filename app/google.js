@@ -1,7 +1,7 @@
 // Google linking: Calendar, Gmail (read + send) and Drive (read all file types + save new Docs).
 // Access tokens last about an hour. They are kept on this device only (never in the database).
 import { GOOGLE_CLIENT_ID } from './config.js';
-import { addDays, localDT } from './util.js';
+import { addDays, localDT, REPEATS } from './util.js';
 
 const SCOPES = {
   calendar: 'https://www.googleapis.com/auth/calendar.events',
@@ -118,7 +118,7 @@ function eventBody({ title, date, time, endTime, description, reminders, repeat,
     body.reminders = { useDefault: false, overrides: [...new Set(reminders)].filter(m => Number.isInteger(m) && m >= 0 && m <= 40320).slice(0, 5).map(m => ({ method: 'popup', minutes: m })) };
   }
   if (rrule) body.recurrence = [rrule];
-  else if (repeat === 'yearly') body.recurrence = ['RRULE:FREQ=YEARLY'];
+  else if (REPEATS[repeat]) body.recurrence = [`RRULE:${REPEATS[repeat].rule}`];
   else if (forUpdate && repeat !== undefined) body.recurrence = null; // editing an event so it no longer repeats
   return body;
 }
