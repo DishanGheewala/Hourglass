@@ -105,7 +105,7 @@ const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 const CAL = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
 
 // reminders: minutes before the start (Google allows 0 to 40320; "after midnight" ones can't be copied). Omit to use your Google default.
-function eventBody({ title, date, time, endTime, description, reminders, repeat }, forUpdate) {
+function eventBody({ title, date, time, endTime, description, reminders, repeat, rrule }, forUpdate) {
   let body;
   if (time) {
     const s = new Date(`${date}T${time}:00`);
@@ -117,7 +117,8 @@ function eventBody({ title, date, time, endTime, description, reminders, repeat 
   if (Array.isArray(reminders)) {
     body.reminders = { useDefault: false, overrides: [...new Set(reminders)].filter(m => Number.isInteger(m) && m >= 0 && m <= 40320).slice(0, 5).map(m => ({ method: 'popup', minutes: m })) };
   }
-  if (repeat === 'yearly') body.recurrence = ['RRULE:FREQ=YEARLY'];
+  if (rrule) body.recurrence = [rrule];
+  else if (repeat === 'yearly') body.recurrence = ['RRULE:FREQ=YEARLY'];
   else if (forUpdate && repeat !== undefined) body.recurrence = null; // editing an event so it no longer repeats
   return body;
 }

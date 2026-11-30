@@ -35,13 +35,18 @@ export function buildICS(deadlines, schedule = []) {
   const CODE = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
   const pad = n => String(n).padStart(2, '0');
   for (const b of schedule) {
+    if (b.apple === false) continue; // left out when the student unticked "add to Apple Calendar"
     if (!Array.isArray(b.days) || !b.days.length || !/^\d{2}:\d{2}$/.test(b.start || '') || !/^\d{2}:\d{2}$/.test(b.end || '')) continue;
     const d = new Date(); // first date, within the next 7 days, that falls on one of the block's days
     for (let i = 0; i < 7 && !b.days.includes(d.getDay()); i++) d.setDate(d.getDate() + 1);
     const day = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
     L.push('BEGIN:VEVENT', `UID:sch_${b.id}@hourglass`, `DTSTAMP:${stamp}`, `SUMMARY:${esc(b.title)}`,
       `DTSTART:${day}T${b.start.replace(':', '')}00`, `DTEND:${day}T${b.end.replace(':', '')}00`,
-      `RRULE:FREQ=WEEKLY;BYDAY=${b.days.map(n => CODE[n]).join(',')}`, ...(b.note ? [`DESCRIPTION:${esc(b.note)}`] : []), 'END:VEVENT');
+      `RRULE:FREQ=WEEKLY;BYDAY=${b.days.map(n => CODE[n]).join(',')}`, ...(b.note ? [`DESCRIPTION:${esc(b.note)}`] : []));
+    for (const m of [...new Set(Array.isArray(b.reminders) ? b.reminders : [])].filter(m => Number.isInteger(m) && m >= 0).slice(0, 5)) {
+      L.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${esc(m === 0 ? `${b.title} starts now` : `${b.title} starts in ${dur(m)}`)}`, `TRIGGER:${trig(m)}`, 'END:VALARM');
+    }
+    L.push('END:VEVENT');
   }
   L.push('END:VCALENDAR');
   return L.map(fold).join('\r\n');

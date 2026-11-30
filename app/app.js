@@ -683,7 +683,7 @@ function renderSettings() {
       <label>New events that have a time</label>${Rem.pickerHTML('def-event', Rem.defaultsFor(p, 'event'), 'event')}
       <label>New all-day events</label>${Rem.pickerHTML('def-allday', Rem.defaultsFor(p, 'allday'), 'allday')}
       <label>New schedule blocks</label>${Rem.pickerHTML('def-block', Rem.defaultsFor(p, 'block'), 'block')}
-      <p class="muted" style="margin-top:8px">Event reminders are also sent to Google Calendar and Apple Calendar. Schedule reminders come from this app only.</p></div>
+      <p class="muted" style="margin-top:8px">Reminders on events and schedule blocks are also sent to Google Calendar and Apple Calendar (when you add a copy there).</p></div>
 
     <p class="setgrp">Connections</p>
     <div class="card"><h3>Linked Google accounts</h3>

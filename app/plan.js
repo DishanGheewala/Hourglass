@@ -1,5 +1,6 @@
 // To-do list and weekly schedule. Both are saved on the student's own profile document, so they need no extra database setup.
-import { esc, todayISO, fmtDate, fmtTime12 } from './util.js';
+import { esc, todayISO, toISO, fmtDate, fmtTime12 } from './util.js';
+import * as G from './google.js';
 import * as Rem from './reminders.js';
 
 let D; // dependencies from app.js: { state, patchProfile, toast, onScheduleChange }
@@ -145,7 +146,10 @@ function renderScheduleForm() {
     <div class="pickrow" style="margin-top:8px"><button type="button" class="chip" data-action="sch-day-preset" data-p="weekdays">Weekdays</button><button type="button" class="chip" data-action="sch-day-preset" data-p="weekends">Weekends</button><button type="button" class="chip" data-action="sch-day-preset" data-p="all">Every day</button></div>
     <div class="row"><div><label for="sch-start">Starts</label><input id="sch-start" type="time" name="start" value="${esc(b ? b.start : '09:00')}" required></div>
       <div><label for="sch-end">Ends</label><input id="sch-end" type="time" name="end" value="${esc(b ? b.end : '10:00')}" required></div></div>
-    <label>Reminders <span class="muted">(from this app; you can add several)</span></label>${Rem.pickerHTML('blk-rem', b ? (b.reminders || []) : Rem.defaultsFor(D.state.profile, 'block'), 'block')}
+    <label>Reminders <span class="muted">(you can add several)</span></label>${Rem.pickerHTML('blk-rem', b ? (b.reminders || []) : Rem.defaultsFor(D.state.profile, 'block'), 'block')}
+    <p class="muted" style="margin-top:6px">Alerts come from this app${D.state.profile?.linked?.calendar ? ', Google Calendar' : ''}${D.state.profile?.calToken ? ' and Apple Calendar' : ''}.</p>
+    ${!b && D.state.profile?.linked?.calendar ? '<label class="check"><input type="checkbox" name="gcal" checked> Also add a copy to my Google Calendar</label>' : ''}
+    ${!b && D.state.profile?.calToken ? '<label class="check"><input type="checkbox" name="apple" checked> Also add a copy to my Apple Calendar</label>' : ''}
     <label>Color</label><input type="hidden" name="color" value="${esc(color)}">
     <div class="pickrow" id="sch-colors">${COLORS.map(([k, n]) => `<button type="button" class="colorchip sc-${k} ${k === color ? 'on' : ''}" data-action="sch-color" data-c="${k}" aria-label="${n}"></button>`).join('')}</div>
     <label for="sch-note">Note (optional)</label><input id="sch-note" name="note" maxlength="120" value="${esc(b ? b.note || '' : '')}" placeholder="Room 204, bring calculator…">
@@ -179,7 +183,14 @@ function overlaps(block) {
   const s = toMin(block.start), e = toMin(block.end);
   return D.state.schedule.filter(o => o.id !== block.id && o.days.some(d => block.days.includes(d)) && s < toMin(o.end) && toMin(o.start) < e);
 }
-async function saveBlock(data, id) {
+const RULE = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+const gLinked = () => !!D.state.profile?.linked?.calendar;
+// What Google Calendar needs for a weekly block: the first matching date from today, and the weekly rule.
+function googleBlock(b) {
+  const d = new Date(); for (let i = 0; i < 7 && !b.days.includes(d.getDay()); i++) d.setDate(d.getDate() + 1);
+  return { title: b.title, date: toISO(d), time: b.start, endTime: b.end, description: b.note || undefined, reminders: b.reminders, rrule: `RRULE:FREQ=WEEKLY;BYDAY=${b.days.map(n => RULE[n]).join(',')}` };
+}
+async function saveBlock(data, id, opts = {}) {
   const title = String(data.title || '').trim().slice(0, 80);
   const days = parseDays(data.days);
   if (!title) throw new Error('Give the block a name.');
@@ -188,22 +199,36 @@ async function saveBlock(data, id) {
   if (toMin(data.end) <= toMin(data.start)) throw new Error('The end time must be after the start time.');
   const color = COLORS.some(([k]) => k === data.color) ? data.color : 'blue';
   const reminders = Rem.norm(Array.isArray(data.reminders) ? data.reminders : Rem.defaultsFor(D.state.profile, 'block'));
-  const block = { id: id || newId(), title, days, start: data.start, end: data.end, color, note: String(data.note || '').trim().slice(0, 120), reminders };
-  const i = D.state.schedule.findIndex(b => b.id === block.id);
+  const i = D.state.schedule.findIndex(b => b.id === (id || ''));
+  const old = i >= 0 ? D.state.schedule[i] : null;
+  const block = { id: id || newId(), title, days, start: data.start, end: data.end, color, note: String(data.note || '').trim().slice(0, 120), reminders, apple: old ? old.apple !== false : opts.apple !== false, ...(old?.gcalId ? { gcalId: old.gcalId } : {}) };
+  // Google Calendar: a new block is copied if asked; an existing copy always follows the changes
+  let gnote = '';
+  try {
+    if (old?.gcalId) { if (gLinked()) await G.updateCalendarEvent(old.gcalId, googleBlock(block)); }
+    else if (opts.gcal && gLinked()) { const ev = await G.addCalendarEvent(googleBlock(block)); if (ev?.id) block.gcalId = ev.id; }
+  } catch (e) { gnote = `Saved here, but Google Calendar failed: ${e.message}`; }
   if (i >= 0) D.state.schedule[i] = block; else D.state.schedule.push(block);
   await commit('schedule');
   D.onScheduleChange?.();
-  return { block, clash: overlaps(block) };
+  return { block, clash: overlaps(block), gnote };
 }
 
+// If the block was copied to Google Calendar, remove it there too. Returns a message to show, or ''.
+async function dropFromGoogle(b) {
+  if (!b.gcalId) return '';
+  if (!gLinked()) return "Deleted here. It's still in your Google Calendar because Google Calendar isn't linked in Settings.";
+  try { await G.deleteCalendarEvent(b.gcalId); return 'Deleted here and from your Google Calendar.'; }
+  catch (e) { return `Deleted here, but I couldn't remove it from Google Calendar (${e.message}).`; }
+}
 export const scheduleForms = {
   block: async f => {
     let reminders = []; try { reminders = JSON.parse(f.reminders.value || '[]'); } catch {}
-    const { clash } = await saveBlock({ title: f.title.value, days: f.days.value.split(','), start: f.start.value, end: f.end.value, color: f.color.value, note: f.note.value, reminders }, editingBlock);
+    const { clash, gnote } = await saveBlock({ title: f.title.value, days: f.days.value.split(','), start: f.start.value, end: f.end.value, color: f.color.value, note: f.note.value, reminders }, editingBlock, { gcal: !!f.gcal?.checked, apple: f.apple ? f.apple.checked : true });
     const wasEdit = !!editingBlock; editingBlock = null;
     if (!wasEdit) schedDay = parseDays(f.days.value.split(','))[0] ?? schedDay;
     renderSchedule();
-    D.toast(clash.length ? `Saved. Heads up: it overlaps with “${clash[0].title}”.` : wasEdit ? 'Changes saved ✓' : 'Added to your schedule ✓');
+    D.toast(gnote || (clash.length ? `Saved. Heads up: it overlaps with “${clash[0].title}”.` : wasEdit ? 'Changes saved ✓' : 'Added to your schedule ✓'));
   }
 };
 export const scheduleActions = {
@@ -222,7 +247,8 @@ export const scheduleActions = {
   'sch-cancel': () => { editingBlock = null; renderScheduleForm(); },
   'sch-del': async () => {
     const b = D.state.schedule.find(x => x.id === editingBlock); if (!b || !confirm(`Delete “${b.title}” from your schedule?`)) return;
-    D.state.schedule = D.state.schedule.filter(x => x.id !== b.id); editingBlock = null; await commit('schedule'); D.onScheduleChange?.(); renderSchedule(); D.toast('Deleted.');
+    const g = await dropFromGoogle(b);
+    D.state.schedule = D.state.schedule.filter(x => x.id !== b.id); editingBlock = null; await commit('schedule'); D.onScheduleChange?.(); renderSchedule(); D.toast(g || 'Deleted.');
   }
 };
 
@@ -236,15 +262,16 @@ export const api = {
   async setTodoDone(key, done = true) { const t = findTodo(key); if (!t) return { found: false }; await setDone(t, done); if (D.state.tab === 'todo') renderTodo(); return { found: true, text: t.text, done: t.done }; },
   async deleteTodo(key) { const t = findTodo(key); if (!t) return { deleted: false }; D.state.todos = D.state.todos.filter(x => x.id !== t.id); await commit('todos'); if (D.state.tab === 'todo') renderTodo(); return { deleted: true, text: t.text }; },
   async addBlock(o) {
-    const { block, clash } = await saveBlock({ title: o.title, days: o.days, start: normTime(o.start), end: normTime(o.end), color: o.color, note: o.note, reminders: Array.isArray(o.reminders) ? o.reminders : undefined });
+    const { block, clash, gnote } = await saveBlock({ title: o.title, days: o.days, start: normTime(o.start), end: normTime(o.end), color: o.color, note: o.note, reminders: Array.isArray(o.reminders) ? o.reminders : undefined }, undefined, { gcal: gLinked(), apple: true });
     if (D.state.tab === 'schedule') renderSchedule();
-    return { id: block.id, title: block.title, days: block.days.map(n => DAYS.find(d => d.n === n).s), start: block.start, end: block.end, reminders_minutes_before: block.reminders, overlaps: clash.map(c => c.title) };
+    return { id: block.id, title: block.title, days: block.days.map(n => DAYS.find(d => d.n === n).s), start: block.start, end: block.end, reminders_minutes_before: block.reminders, google_calendar: block.gcalId ? 'also added' : gLinked() ? (gnote || 'not added') : 'not linked', overlaps: clash.map(c => c.title) };
   },
   listBlocks() { return D.state.schedule.map(b => ({ id: b.id, title: b.title, days: b.days.map(n => DAYS.find(d => d.n === n).s), start: b.start, end: b.end, note: b.note || '' })); },
   async deleteBlock(key) {
     const k = String(key || '').trim().toLowerCase();
     const b = D.state.schedule.find(x => x.id === key) || D.state.schedule.find(x => x.title.toLowerCase() === k);
     if (!b) return { deleted: false };
+    await dropFromGoogle(b);
     D.state.schedule = D.state.schedule.filter(x => x.id !== b.id); await commit('schedule'); D.onScheduleChange?.();
     if (D.state.tab === 'schedule') renderSchedule();
     return { deleted: true, title: b.title };
