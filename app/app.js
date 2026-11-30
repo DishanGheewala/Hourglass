@@ -541,7 +541,10 @@ async function removeDeadline(d) {
   await deleteDoc(doc(dlCol(), d.id));
   return gcal;
 }
-const gcalNote = r => (r === 'not linked' ? "Deleted here. It's still in your Google Calendar because Google Calendar isn't linked in Settings."
+// Which calendars hold a copy of this event (for the delete message): "Google Calendar", "Apple Calendar", "Google Calendar and Apple Calendar" or ''.
+const copiesOf = d => [state.profile?.linked?.calendar ? 'Google Calendar' : '', state.profile?.calToken && d.apple !== false ? 'Apple Calendar' : ''].filter(Boolean).join(' and ');
+const gcalNote = (r, d) => { const a = d && state.profile?.calToken && d.apple !== false ? ' It will also disappear from Apple Calendar when it next refreshes.' : ''; return gcalNote0(r) + (r === 'failed' || r.startsWith('failed') ? '' : a); };
+const gcalNote0 = r => (r === 'not linked' ? "Deleted here. It's still in your Google Calendar because Google Calendar isn't linked in Settings."
   : r.startsWith('failed') ? `Deleted here, but I couldn't remove it from Google Calendar (${r.slice(8)}).` : r === 'deleted' ? 'Deleted here and from your Google Calendar.' : 'Deleted.');
 
 // ---------- reminder alerts (push notifications that work when the app is closed) ----------
@@ -780,8 +783,8 @@ const actions = {
   'edit-event-cancel': () => { state.editingEvent = null; const t = $('#d-title'), tm = $('#d-time'); if (t) t.value = ''; if (tm) tm.value = ''; $('#ev-rem')?.remove(); renderCalendar(); },
   'del-deadline': async b => {
     const d = state.deadlines.find(x => x.id === b.dataset.id);
-    if (!d || !confirm(`Delete “${d.title}”?${state.profile?.linked?.calendar ? ' It will also be removed from your Google Calendar.' : ''}`)) return;
-    toast(gcalNote(await removeDeadline(d)));
+    if (!d || !confirm(`Delete “${d.title}”?${copiesOf(d) ? ` It will also be removed from your ${copiesOf(d)}.` : ''}`)) return;
+    toast(gcalNote(await removeDeadline(d), d));
     scheduleQueue();
   },
   chip: b => AI.ask(b.dataset.text),

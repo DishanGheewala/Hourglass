@@ -246,9 +246,10 @@ export const scheduleActions = {
   'sch-edit': b => { editingBlock = b.dataset.id; renderScheduleForm(); $('#sch-card')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); },
   'sch-cancel': () => { editingBlock = null; renderScheduleForm(); },
   'sch-del': async () => {
-    const b = D.state.schedule.find(x => x.id === editingBlock); if (!b || !confirm(`Delete “${b.title}” from your schedule?`)) return;
+    const b = D.state.schedule.find(x => x.id === editingBlock); const copies = [gLinked() && b?.gcalId ? "Google Calendar" : "", D.state.profile?.calToken && b?.apple !== false ? 'Apple Calendar' : ''].filter(Boolean).join(' and ');
+    if (!b || !confirm(`Delete “${b.title}” from your schedule?${copies ? ` It will also be removed from your ${copies}.` : ''}`)) return;
     const g = await dropFromGoogle(b);
-    D.state.schedule = D.state.schedule.filter(x => x.id !== b.id); editingBlock = null; await commit('schedule'); D.onScheduleChange?.(); renderSchedule(); D.toast(g || 'Deleted.');
+    D.state.schedule = D.state.schedule.filter(x => x.id !== b.id); editingBlock = null; await commit('schedule'); D.onScheduleChange?.(); renderSchedule(); D.toast((g || 'Deleted.') + (D.state.profile?.calToken && b.apple !== false ? ' It will also disappear from Apple Calendar when it next refreshes.' : ''));
   }
 };
 
