@@ -47,7 +47,7 @@ const DEFAULT_ALERT = { time: '20:30', label: 'Time to log your day: sleep, stud
 const tzName = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 const state = {
-  user: null, profile: null, logs: [], deadlines: [], alerts: [], todos: [], schedule: [], editingEvent: null, pushOn: false,
+  user: null, profile: null, logs: [], deadlines: [], alerts: [], todos: [], schedule: [], editingEvent: null, calOpen: false, pushOn: false,
   tab: 'log', cat: 'sleep', range: { sleep: '30', work: '30', free: '30' },
   calMonth: new Date(new Date().getFullYear(), new Date().getMonth(), 1), calSel: todayISO()
 };
@@ -462,6 +462,12 @@ function renderTrend(cat) {
 }
 
 // ---------- calendar ----------
+// Empties the add-event form (looks the fields up fresh: the page may have re-drawn itself while the event was saving).
+function resetEventForm() {
+  for (const id of ['#d-title', '#d-time', '#d-repeat']) { const el = $(id); if (el) el.value = ''; }
+  document.querySelectorAll('#ev-form input[name=gcal], #ev-form input[name=apple]').forEach(c => { c.checked = true; });
+  $('#ev-rem')?.remove(); // the next draw starts the reminders from your defaults again
+}
 function renderCalendar() {
   const L = state.profile.linked || {};
   const y = state.calMonth.getFullYear(), m = state.calMonth.getMonth();
@@ -484,6 +490,9 @@ function renderCalendar() {
   const withOn = state.deadlines.map(d => ({ d, on: nextOcc(d, today) }));
   const up = withOn.filter(x => x.on && x.on >= today).sort((a, b) => (a.on + (a.d.time || '')).localeCompare(b.on + (b.d.time || '')));
   const old = withOn.filter(x => !x.on || x.on < today).slice(-5).reverse().map(x => ({ d: x.d, on: x.on || x.d.date }));
+  // Tap a day: the calendar grows to list that day's events (nothing extra when there are none).
+  const dayEvents = state.calOpen ? state.deadlines.filter(d => occursOn(d, state.calSel)).sort((a, b) => (a.time || '').localeCompare(b.time || '')) : [];
+  const dayPanel = dayEvents.length ? `<div class="dayevents"><h4>${esc(fromISO(state.calSel).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))} · ${dayEvents.length} event${dayEvents.length === 1 ? '' : 's'}</h4>${dayEvents.map(d => row({ d, on: state.calSel })).join('')}</div>` : '';
   // Keep what the student is typing if the list refreshes while the form is open. (Editing an event starts from that event.)
   const ed = state.editingEvent ? state.deadlines.find(x => x.id === state.editingEvent) : null;
   const oldBox = $('#ev-rem');
@@ -495,7 +504,7 @@ function renderCalendar() {
     <div class="card"><div class="calhead"><button class="icon-btn" data-action="cal-prev" aria-label="Previous month">${ic('left')}</button>
       <b>${esc(state.calMonth.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }))}</b>
       <span><button class="btn small" data-action="cal-today">Today</button> <button class="icon-btn" style="display:inline-grid;vertical-align:middle" data-action="cal-next" aria-label="Next month">${ic('right')}</button></span></div>
-      <div class="cal">${cells}</div></div>
+      <div class="cal">${cells}</div>${dayPanel}</div>
     <form data-form="deadline" class="card" id="ev-form"><h3>${ic(ed ? 'edit' : 'plus')} ${ed ? 'Edit event' : 'Add an event'}</h3>
       <label for="d-title">What is the event?</label><input id="d-title" name="title" maxlength="100" placeholder="Bio test, soccer practice, dentist…" value="${esc(keep.t)}" required>
       <div class="row"><div><label for="d-date">Date</label><input id="d-date" type="date" name="date" value="${esc(keep.date || state.calSel)}" required></div>
@@ -775,10 +784,10 @@ const actions = {
     await deleteLog(l);
     toast('Log deleted.');
   },
-  'cal-prev': () => { state.calMonth = new Date(state.calMonth.getFullYear(), state.calMonth.getMonth() - 1, 1); renderCalendar(); },
-  'cal-next': () => { state.calMonth = new Date(state.calMonth.getFullYear(), state.calMonth.getMonth() + 1, 1); renderCalendar(); },
-  'cal-today': () => { const n = new Date(); state.calMonth = new Date(n.getFullYear(), n.getMonth(), 1); state.calSel = todayISO(); renderCalendar(); },
-  'cal-pick': b => { state.calSel = b.dataset.date; renderCalendar(); },
+  'cal-prev': () => { state.calOpen = false; state.calMonth = new Date(state.calMonth.getFullYear(), state.calMonth.getMonth() - 1, 1); renderCalendar(); },
+  'cal-next': () => { state.calOpen = false; state.calMonth = new Date(state.calMonth.getFullYear(), state.calMonth.getMonth() + 1, 1); renderCalendar(); },
+  'cal-today': () => { state.calOpen = false; const n = new Date(); state.calMonth = new Date(n.getFullYear(), n.getMonth(), 1); state.calSel = todayISO(); renderCalendar(); },
+  'cal-pick': b => { const same = state.calSel === b.dataset.date; state.calSel = b.dataset.date; state.calOpen = !(same && state.calOpen); const di = $('#d-date'); if (di && !state.editingEvent) di.value = state.calSel; renderCalendar(); },
   'edit-event': b => { state.editingEvent = b.dataset.id; ['#ev-rem'].forEach(q => $(q)?.remove()); renderCalendar(); $('#ev-form')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); },
   'edit-event-cancel': () => { state.editingEvent = null; const t = $('#d-title'), tm = $('#d-time'); if (t) t.value = ''; if (tm) tm.value = ''; $('#ev-rem')?.remove(); renderCalendar(); },
   'del-deadline': async b => {
@@ -903,15 +912,13 @@ const forms = {
       state.editingEvent = null;
       let msg = 'Changes saved ✓';
       if (d) { try { await updateEvent(d, { title, date: f.date.value, time: f.time.value, reminders, apple: f.apple ? f.apple.checked : undefined, repeat: f.repeat.value }); } catch (e) { msg = `Saved here, but Google Calendar failed: ${e.message}`; } }
-      f.title.value = ''; f.time.value = ''; $('#ev-rem')?.remove();
-      renderCalendar(); scheduleQueue(); toast(msg);
+      resetEventForm(); renderCalendar(); scheduleQueue(); toast(msg);
       return;
     }
     let msg = 'Event added ✓';
     try { await addDeadline({ title, date: f.date.value, time: f.time.value, gcal: !!f.gcal?.checked, reminders, apple: f.apple ? f.apple.checked : true, repeat: f.repeat.value }); }
     catch (e) { msg = `Saved here, but Google Calendar failed: ${e.message}`; }
-    f.title.value = ''; f.time.value = '';
-    const box = $('#ev-rem'); if (box) Rem.setPicker(box, Rem.defaultsFor(state.profile, 'allday'), 'allday'); // a new form starts from your defaults
+    resetEventForm(); renderCalendar(); // empty form, reminders back to your defaults
     toast(msg);
   },
   name: async f => { await patchProfile({ displayName: f.name.value.trim() }); renderNav(); toast('Name saved.'); },
