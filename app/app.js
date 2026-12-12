@@ -61,7 +61,7 @@ function toast(msg) {
   t.textContent = msg;
   t.classList.add('show');
   clearTimeout(toast.t);
-  toast.t = setTimeout(() => t.classList.remove('show'), 4200);
+  toast.t = setTimeout(() => t.classList.remove("show"), Math.max(4200, msg.length * 70));
 }
 function openModal(html) {
   const m = $('#modal');
@@ -634,11 +634,26 @@ async function enablePush() {
   toast('Alerts are on for this device.');
   renderSettings();
 }
+// Sends a test alert and checks whether it really reached THIS device, so a failure says where to look.
 async function testPush() {
   const token = await state.user.getIdToken();
+  const sw = navigator.serviceWorker;
+  let stop = () => {};
+  const arrived = new Promise(res => { // the service worker tells the page when an alert comes in
+    const h = ev => { if (String(ev.data?.hgPush || '').startsWith('hg-test-')) { stop(); res(true); } };
+    const t = setTimeout(() => { stop(); res(false); }, 12000);
+    stop = () => { clearTimeout(t); sw?.removeEventListener('message', h); };
+    sw?.addEventListener('message', h);
+  });
   const r = await fetch('/api/push-test', { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
   const j = await r.json().catch(() => ({}));
-  toast(r.ok ? `Test alert sent to ${j.sent} device${j.sent === 1 ? '' : 's'}.` : j.error || 'Could not send a test alert.');
+  if (!r.ok) { stop(); return toast(j.error || 'Could not send a test alert.'); }
+  if (!j.sent) { stop(); return toast("The test alert couldn't be delivered. Turn alerts off and on again, or log out and back in."); }
+  toast('Test alert sent. Waiting for it to reach this device…');
+  const got = await arrived;
+  toast(got
+    ? "It reached this device ✓. If you didn't see a banner, your computer is hiding it: check its notification settings (on a Mac, also 'Google Chrome Helper (Alerts)') and Do Not Disturb or Focus."
+    : "The server sent it, but it didn't reach this device. Keep the browser open (don't quit it), try another Wi-Fi (school or work networks often block alerts), then try again.");
 }
 async function notify(title, body) {
   if ('Notification' in window && Notification.permission === 'granted' && document.hidden) {
