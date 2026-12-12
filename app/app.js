@@ -17,6 +17,7 @@ import * as G from './google.js';
 import * as AI from './ai.js';
 import * as Plan from './plan.js';
 import * as Rem from './reminders.js';
+import * as Care from './care.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -32,10 +33,12 @@ const TABS = [
   { id: 'sleep', label: 'Sleep', long: 'Sleep trend', icon: 'moon', cat: 'sleep' },
   { id: 'work', label: 'Study', long: 'Study / Work trend', icon: 'work', cat: 'work' },
   { id: 'free', label: 'Free', long: 'Free time trend', icon: 'sun', cat: 'free' },
+  { id: 'checkin', label: 'Check-in', long: 'Stress check-in', icon: 'heart', cat: 'rating' },
   { id: 'todo', label: 'To-do', long: 'To-do list', icon: 'todo', cat: 'todo' },
   { id: 'schedule', label: 'Schedule', long: 'Schedule', icon: 'clock', cat: 'schedule' },
   { id: 'calendar', label: 'Calendar', long: 'Calendar', icon: 'cal' },
   { id: 'ai', label: 'AI', long: 'AI assistant', icon: 'ai' },
+  { id: 'help', label: 'Get help', long: 'Get help', icon: 'life', cat: 'rating' },
   { id: 'settings', label: 'Settings', long: 'Settings', icon: 'set' }
 ];
 const SERVICES = {
@@ -124,14 +127,20 @@ async function postOnce(item, key) {
     } catch { return null; } // offline
   }
 }
-async function postResearch(item) {
+// Sends one item to the sheet script (trying the current key, then the older one). Returns the script's reply, or null when offline.
+async function postKeyed(item) {
   const order = lsGet('hg_legacy') === '1' ? [LEGACY_KEY, STUDY_KEY] : [STUDY_KEY, LEGACY_KEY];
   let j = null;
   for (const key of order) {
     j = await postOnce(item, key);
-    if (j === null) return false;
+    if (j === null) return null;
     if (j.error !== 'bad key') { lsSet('hg_legacy', key === LEGACY_KEY ? '1' : '0'); break; }
   }
+  return j;
+}
+async function postResearch(item) {
+  const j = await postKeyed(item);
+  if (j === null) return false;
   const legacy = lsGet('hg_legacy') === '1';
   const accepted = j.ok || (legacy && j.error === 'bad entry'); // an old script doesn't know the "consent" action
   lsSet('hg_research_status', accepted ? `ok${legacy ? ' (older sheet script)' : ''} ${new Date().toLocaleString()}` : j.unconfirmed ? `sent (unconfirmed) ${new Date().toLocaleString()}` : `error: ${j.error}`);
@@ -167,7 +176,7 @@ function askConsent() {
       <h2>Research consent</h2>
       <p>Hourglass is also a school research project about how students spend their time.</p>
       <p><b>If you say yes:</b> your sleep, study/work and free-time logs (hours, sleepiness and productivity ratings, and dates) are copied to a private research spreadsheet. The spreadsheet uses a random study code, never your User ID, and we collect no name, email or school account. Results are only reported as group totals, so <b>your identity will not be disclosed</b>.</p>
-      <p>Your calendar, emails, files and anything you ask the AI assistant are never shared.</p>
+      <p>Your calendar, emails, files and anything you ask the AI assistant are never shared. Your weekly stress check-in answers are only shared if you separately tick a box on the Check-in page.</p>
       <p><b>It's your choice.</b> The app works exactly the same if you say no. You can stop sharing any time in Settings. Logs that were already shared stay in the study, anonymously, under your random code.</p>
       <label class="check"><input type="checkbox" id="c-age"> I'm 18 or older, or my parent/guardian says I can take part.</label>
       <div class="stack">
@@ -237,6 +246,11 @@ function stopListeners() { unsubs.forEach(u => u()); unsubs = []; }
 
 Plan.initPlan({ state, patchProfile: p => patchProfile(p), toast, onScheduleChange: () => { scheduleFeed(); scheduleQueue(); } });
 Rem.initReminders();
+Care.initCare({
+  state, $, $$, ic, toast, openModal, closeModal, patchProfile: p => patchProfile(p), post: item => postKeyed(item), researchReady,
+  refreshLog: () => { if (state.tab === 'log') renderLogTop(); },
+  afterNudge: () => { scheduleQueue(); if (state.tab === 'settings') renderSettings(); }
+});
 AI.initAI({
   db, state, CATS, toast, patchProfile: p => patchProfile(p),
   saveLog: (c, d, h, r) => saveLog(c, d, h, r),
@@ -284,6 +298,7 @@ if (auth) {
       startListeners();
       setTab(state.tab);
       flushQueue();
+      Care.syncCheckins();
       checkPushOn();
       AI.loadAI();
     } catch (e) {
@@ -304,7 +319,7 @@ let queueTimer;
 function scheduleQueue() { clearTimeout(queueTimer); queueTimer = setTimeout(syncQueue, 1500); }
 async function syncQueue() {
   if (!state.profile || !(state.pushOn || (state.profile.subs || []).length)) return;
-  const queue = Rem.buildQueue({ events: state.deadlines, schedule: state.schedule });
+  const queue = [...Rem.buildQueue({ events: state.deadlines, schedule: state.schedule }), ...Care.nudgeQueue(state.logs, state.profile)].sort((a, b) => a.at - b.at).slice(0, 140);
   if (JSON.stringify(queue) === JSON.stringify(state.profile.queue || [])) return;
   try { await patchProfile({ queue }); } catch (e) { console.warn('reminder list not saved', e); }
 }
@@ -314,8 +329,9 @@ function startListeners() {
   firstLogs = true;
   unsubs.push(onSnapshot(logsCol(), snap => {
     state.logs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-    if (firstLogs) { firstLogs = false; backfillResearch(); }
+    if (firstLogs) { firstLogs = false; backfillResearch(); Care.maybeTour(); }
     renderData();
+    if (state.profile?.nudge?.on) scheduleQueue(); // today's nudge is dropped once you have logged
   }, () => toast('Could not load your logs.')));
   unsubs.push(onSnapshot(dlCol(), snap => {
     state.deadlines = snap.docs.map(d => ({ id: d.id, ...d.data() }))
@@ -343,6 +359,8 @@ function setTab(tab) {
   if (tab === 'log') { renderLogSkeleton(); renderLogTop(); renderLogForm(); renderLogList(); }
   else if (CATS[tab]) renderTrend(tab);
   else if (tab === 'calendar') renderCalendar();
+  else if (tab === 'checkin') Care.renderCheckin();
+  else if (tab === 'help') Care.renderHelp();
   else if (tab === 'todo') Plan.renderTodo();
   else if (tab === 'schedule') Plan.renderSchedule();
   else if (tab === 'ai') { $$('[data-tab="ai"]').forEach(b => b.classList.remove('badge')); const l = $('#ai-log'); l.scrollTop = l.scrollHeight; }
@@ -354,6 +372,7 @@ function renderData() {
   if (state.tab === 'log') { renderLogTop(); renderLogList(); }
   else if (CATS[state.tab]) renderTrend(state.tab);
   else if (state.tab === 'calendar') renderCalendar();
+  else if (state.tab === 'checkin') Care.refreshSummary();
 }
 
 // ---------- log tab ----------
@@ -373,6 +392,7 @@ function renderLogTop() {
     <div class="hello"><p class="eyebrow">${esc(new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))}</p>
       <h2>${greeting()}${name ? ', ' + esc(name) : ''}</h2>
       <p>${done === 3 ? 'All three logged for today. Nice work!' : done === 0 ? 'Log your day in under a minute.' : `${done} of 3 logged today. Keep going!`}</p></div>
+    ${Care.logTopHTML(state.logs)}
     <div class="tiles">${Object.entries(CATS).map(([k, c]) => {
       const l = todayLog(k);
       return `<button class="tile ${state.cat === k ? 'sel' : ''}" data-cat="${k}" data-action="cat" data-c="${k}"><span class="ti">${ic(c.icon)}</span><b class="${l ? 'done' : ''}">${l ? esc(fmtHM(l.hours)) : '—'}</b><small>${esc(c.label)}${l ? ' ✓' : ''}</small></button>`;
@@ -690,6 +710,8 @@ function renderSettings() {
         <button class="btn" data-action="ics">Add the reminder to my phone's calendar</button>
       </div></div>
 
+    ${Care.settingsHTML().nudge}
+
     <div class="card"><h3>${ic('bell')} Event and schedule reminders</h3>
       <p class="muted">The reminders new events and schedule blocks start with. You can change them on each one, and add several, like in a real calendar.</p>
       <label>New events that have a time</label>${Rem.pickerHTML('def-event', Rem.defaultsFor(p, 'event'), 'event')}
@@ -712,6 +734,8 @@ function renderSettings() {
     <div class="card"><h3>${ic('ai')} What the assistant remembers</h3>
       ${notes.length ? notes.map((n, i) => `<div class="logrow"><span>${esc(n)}</span><button class="btn small" data-action="note-del" data-i="${i}">Forget</button></div>`).join('') : '<p class="muted">Nothing yet. It saves short notes as it learns how you work.</p>'}
       <button class="btn" data-action="ai-new" style="margin-top:12px">Start a new chat</button></div>
+
+    ${Care.settingsHTML().help}
 
     <p class="setgrp">Account</p>
     <div class="card"><h3>${ic('lock')} Change password</h3>
@@ -872,6 +896,7 @@ const actions = {
   'research-start': startResearch,
   logout: () => { G.forgetAllTokens(); signOut(auth); },
   'delete-account': deleteAccount,
+  ...Care.careActions,
   ...AI.aiActions,
   ...Plan.planActions,
   ...Rem.actions
@@ -934,6 +959,7 @@ const forms = {
       toast('Password changed.');
     } catch (e) { toast(e.code === 'auth/invalid-credential' || e.code === 'auth/wrong-password' ? 'Your current password is wrong.' : 'Could not change the password.'); }
   },
+  ...Care.careForms,
   todo: f => Plan.planForms.todo(f),
   todoedit: f => Plan.planForms.todoedit(f),
   block: f => Plan.planForms.block(f),
@@ -953,7 +979,7 @@ document.addEventListener('keydown', e => {
 document.addEventListener('input', e => {
   if (e.target.matches('#tab-ai textarea[name=q]')) { e.target.style.height = 'auto'; e.target.style.height = Math.min(e.target.scrollHeight, 150) + 'px'; }
 });
-window.addEventListener('online', () => state.user && flushQueue());
+window.addEventListener('online', () => { if (state.user) { flushQueue(); Care.syncCheckins(); } });
 
 // Switching an event between "with a time" and "all day" swaps the reminder choices.
 document.addEventListener('input', e => {

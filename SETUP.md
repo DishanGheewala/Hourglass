@@ -35,6 +35,13 @@ name or email. Rows are never deleted: deleting a log marks its row "Deleted in 
 an account leaves existing rows alone. Logs saved before the sheet worked are sent the next time each consenting
 student opens the app.
 
+### Updating the script (stress check-ins and the feedback button)
+The newest `apps-script.gs` adds a **Check-ins** tab (PSS-4 answers 0–4, the score 0–16 and mood 1–5, one row per student per day, only from
+students who ticked the extra check-in box) and a **Feedback** tab (anonymous messages). To update: paste the new file over the old one in Apps Script,
+then **re-type your own `APP_URL` and `CRON_SECRET` at the top** (the file has placeholders; skip this if you don't use push alerts),
+keep `STUDY_KEY` as it was, and **Deploy → Manage deployments → pencil → New version → Deploy**. Nothing is lost: existing tabs are untouched.
+Until you do this, check-ins and feedback are simply held back (check-ins are retried automatically; feedback shows "Couldn't send").
+
 ### Optional: charts in your research sheet
 `dashboard.gs` adds a **Dashboard** tab (pick a participant code and see charts of their sleep, sleepiness, study/work, productivity and
 free time) and a **Group averages** tab. In the Apps Script editor click + next to Files → Script, name it `Dashboard`, paste the file,

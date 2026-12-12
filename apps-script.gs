@@ -7,6 +7,8 @@
  *    study code (never a User ID, name or email). Rows are never deleted: if a student deletes a
  *    log in the app, the row is only marked "Deleted in app", so collected data is kept.
  * 2. Records each consenting participant on the "Participants" tab.
+ *    Optional stress check-ins (only from students who ticked the extra box) go to the "Check-ins" tab,
+ *    and anonymous feedback from the app's feedback button goes to the "Feedback" tab.
  * 3. Optional: every minute, asks the Vercel app to send any reminder alerts that are due
  *    (run setupReminderTimer once; see SETUP.md, step 5).
  */
@@ -20,6 +22,10 @@ const SHEET_NAME = 'Logs';
 const HEADERS = ['Participant code', 'Category', 'Date', 'Hours', 'Rating (sleepiness or productivity)', 'Last updated', 'Status'];
 const PARTICIPANTS = 'Participants';
 const P_HEADERS = ['Participant code', 'Consented at', 'Last seen'];
+const CHECKINS = 'Check-ins';
+const C_HEADERS = ['Participant code', 'Date', 'Q1 unable to control (0-4)', 'Q2 confident handling problems (0-4)', 'Q3 things going my way (0-4)', 'Q4 difficulties piling up (0-4)', 'PSS-4 score (0-16; Q2 and Q3 reversed)', 'Mood (1-5)', 'Last updated'];
+const FEEDBACK = 'Feedback';
+const F_HEADERS = ['Received', 'Type', 'Message', 'Screen'];
 const LABELS = { sleep: 'Sleep', work: 'Study/Work', free: 'Free time' };
 
 function doGet() {
@@ -32,11 +38,36 @@ function doPost(e) {
     lock.waitLock(20000);
     const d = JSON.parse(e.postData.contents);
     if (d.key !== STUDY_KEY) return out_({ ok: false, error: 'bad key' });
+
+    // Anonymous feedback from the app's feedback button (no participant code needed).
+    if (d.action === 'feedback') {
+      const msg = String(d.message || '').trim().slice(0, 1000);
+      if (msg.length < 3) return out_({ ok: false, error: 'empty' });
+      getSheet_(FEEDBACK, F_HEADERS).appendRow([new Date().toISOString(), safe_(String(d.type || 'Other').slice(0, 20)), safe_(msg), safe_(String(d.screen || '').slice(0, 30))]);
+      return out_({ ok: true });
+    }
     if (!/^P-[A-Z0-9]{8}$/.test(String(d.code || ''))) return out_({ ok: false, error: 'bad code' });
 
     if (d.action === 'consent') {
       touchParticipant_(d.code, true);
       return out_({ ok: true });
+    }
+
+    // A weekly stress check-in (PSS-4 answers 0-4 and a mood 1-5), one row per participant per date.
+    if (d.action === 'checkin') {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(d.date || ''))) return out_({ ok: false, error: 'bad entry' });
+      const a = Array.isArray(d.a) ? d.a.map(Number) : [];
+      const mood = Number(d.mood);
+      if (a.length !== 4 || a.some(v => !(v >= 0 && v <= 4 && v === Math.floor(v))) || !(mood >= 1 && mood <= 5)) return out_({ ok: false, error: 'bad checkin' });
+      const score = a[0] + (4 - a[1]) + (4 - a[2]) + a[3];
+      const cs = getSheet_(CHECKINS, C_HEADERS);
+      const crow = [d.code, d.date, a[0], a[1], a[2], a[3], score, mood, new Date().toISOString()];
+      const cv = cs.getDataRange().getValues();
+      let ci = -1;
+      for (let i = 1; i < cv.length; i++) if (cv[i][0] === d.code && String(cv[i][1]) === d.date) { ci = i + 1; break; }
+      if (ci > 0) cs.getRange(ci, 1, 1, crow.length).setValues([crow]); else cs.appendRow(crow);
+      touchParticipant_(d.code, false);
+      return out_({ ok: true, updated: ci > 0 });
     }
 
     if (!LABELS[d.category] || !/^\d{4}-\d{2}-\d{2}$/.test(String(d.date || ''))) return out_({ ok: false, error: 'bad entry' });
@@ -95,7 +126,13 @@ function getSheet_(name, headers) {
     sh.getRange(1, 1, 1, headers.length).setValues([headers]).setFontWeight('bold'); // adds new columns to an older sheet
   }
   if (name === SHEET_NAME) sh.getRange('C:C').setNumberFormat('@'); // keep dates as plain text (YYYY-MM-DD)
+  if (name === CHECKINS) sh.getRange('B:B').setNumberFormat('@');
   return sh;
+}
+
+// Stops text typed by a user from being run as a spreadsheet formula.
+function safe_(t) {
+  return /^[=+\-@]/.test(t) ? "'" + t : t;
 }
 
 function out_(obj) {
