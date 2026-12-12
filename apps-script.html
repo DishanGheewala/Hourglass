@@ -1,0 +1,196 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Hourglass sheet script</title>
+<style>:root{--bg:#f4f6f9;--card:#fff;--text:#18212c;--muted:#566272;--accent:#5b5bf0;--code:#f0f1fa}@media(prefers-color-scheme:dark){:root{--bg:#0e1218;--card:#171d26;--text:#e8edf3;--muted:#9aa8b8;--accent:#9a9aff;--code:#0e1218}}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}.wrap{max-width:820px;margin:0 auto;padding:20px 16px 60px}.card{background:var(--card);border-radius:18px;padding:18px 20px;margin-bottom:16px}h1{margin:0 0 6px;font-size:24px}ol{padding-left:22px}li{margin:6px 0}.muted{color:var(--muted)}button{font:inherit;font-weight:700;border:0;border-radius:14px;background:var(--accent);color:#fff;padding:14px 20px;min-height:48px;cursor:pointer;width:100%}[data-theme=x]{}pre{margin:0;padding:14px;background:var(--code);border-radius:12px;overflow:auto;max-height:420px;font:12.5px/1.45 ui-monospace,Menlo,Consolas,monospace;white-space:pre}#ok{color:#059669;font-weight:700;min-height:1.5em;margin:8px 0 0}</style></head><body><div class="wrap">
+<div class="card"><h1>Hourglass sheet script</h1><p class="muted">Copy the whole script with the button, then paste it into Apps Script. No download needed.</p>
+<ol><li>Open your Google Sheet, then <b>Extensions &rarr; Apps Script</b>.</li>
+<li>Copy the <code>CRON_SECRET</code> value from line 19 of your <b>old</b> script (the part between the quotes).</li>
+<li>Click the button below, then in Apps Script press Ctrl+A (Cmd+A on Mac) and paste.</li>
+<li>Put your <code>CRON_SECRET</code> back on line 19 and click <b>Save</b>.</li>
+<li>Run <code>testEmail</code> once and approve, then <b>Deploy &rarr; Manage deployments &rarr; pencil &rarr; New version &rarr; Deploy</b> (on the deployment whose ID starts with <code>AKfycbzoKNu6ARc</code>).</li></ol>
+<button id="copy" type="button">Copy the whole script</button><p id="ok" role="status"></p></div>
+<div class="card"><pre id="code">/**
+ * Hourglass research endpoint + reminder timer.
+ * Paste this into Extensions -&gt; Apps Script inside a Google Sheet in YOUR Drive (see SETUP.md, step 2),
+ * then Deploy -&gt; Manage deployments -&gt; edit (pencil) -&gt; Version: New version -&gt; Deploy.
+ *
+ * 1. Receives logs from consenting students and writes them to the &quot;Logs&quot; tab, using a random
+ *    study code (never a User ID, name or email). Rows are never deleted: if a student deletes a
+ *    log in the app, the row is only marked &quot;Deleted in app&quot;, so collected data is kept.
+ * 2. Records each consenting participant on the &quot;Participants&quot; tab.
+ *    Optional stress check-ins (only from students who ticked the extra box) go to the &quot;Check-ins&quot; tab,
+ *    and anonymous feedback from the app&#x27;s feedback button is saved on the &quot;Feedback&quot; tab AND emailed to the
+ *    Google account that owns this script (the Note column says whether the email was sent).
+ * 3. Optional: every minute, asks the Vercel app to send any reminder alerts that are due
+ *    (run setupReminderTimer once; see SETUP.md, step 5).
+ */
+const STUDY_KEY = &#x27;9837rjc9urnc834rny987c49c08n30c98038ch7f&#x27;; // must match STUDY_KEY in app/config.js exactly
+
+// For the reminder timer (SETUP.md, step 5). Leave as is if you don&#x27;t use push alerts.
+const APP_URL = &#x27;https://hourglass-test.vercel.app&#x27;; // your Vercel address, no trailing slash
+const CRON_SECRET = &#x27;PASTE-THE-SAME-CRON_SECRET-YOU-SET-IN-VERCEL&#x27;;
+
+const SHEET_NAME = &#x27;Logs&#x27;;
+const HEADERS = [&#x27;Participant code&#x27;, &#x27;Category&#x27;, &#x27;Date&#x27;, &#x27;Hours&#x27;, &#x27;Rating (sleepiness or productivity)&#x27;, &#x27;Last updated&#x27;, &#x27;Status&#x27;];
+const PARTICIPANTS = &#x27;Participants&#x27;;
+const P_HEADERS = [&#x27;Participant code&#x27;, &#x27;Consented at&#x27;, &#x27;Last seen&#x27;];
+const CHECKINS = &#x27;Check-ins&#x27;;
+const C_HEADERS = [&#x27;Participant code&#x27;, &#x27;Date&#x27;, &#x27;Q1 unable to control (0-4)&#x27;, &#x27;Q2 confident handling problems (0-4)&#x27;, &#x27;Q3 things going my way (0-4)&#x27;, &#x27;Q4 difficulties piling up (0-4)&#x27;, &#x27;PSS-4 score (0-16; Q2 and Q3 reversed)&#x27;, &#x27;Mood (1-5)&#x27;, &#x27;Last updated&#x27;];
+const FEEDBACK = &#x27;Feedback&#x27;;
+const F_HEADERS = [&#x27;Received&#x27;, &#x27;Type&#x27;, &#x27;Message&#x27;, &#x27;Screen&#x27;, &#x27;Note&#x27;];
+const LABELS = { sleep: &#x27;Sleep&#x27;, work: &#x27;Study/Work&#x27;, free: &#x27;Free time&#x27; };
+
+function doGet() {
+  return out_({ ok: true, message: &#x27;Hourglass research endpoint is running.&#x27; });
+}
+
+function doPost(e) {
+  const lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(20000);
+    const d = JSON.parse(e.postData.contents);
+    if (d.key !== STUDY_KEY) return out_({ ok: false, error: &#x27;bad key&#x27; });
+
+    // Anonymous feedback from the app&#x27;s feedback button (no participant code needed).
+    if (d.action === &#x27;feedback&#x27;) {
+      const msg = String(d.message || &#x27;&#x27;).trim().slice(0, 1000);
+      if (msg.length &lt; 3) return out_({ ok: false, error: &#x27;empty&#x27; });
+      const type = String(d.type || &#x27;Other&#x27;).replace(/[^A-Za-z ]/g, &#x27;&#x27;).slice(0, 20) || &#x27;Other&#x27;;
+      const screen = String(d.screen || &#x27;&#x27;).replace(/[^a-z]/g, &#x27;&#x27;).slice(0, 30);
+      let note = &#x27;emailed&#x27;;
+      try {
+        MailApp.sendEmail({
+          to: Session.getEffectiveUser().getEmail(), // you: the account that owns this script
+          subject: &#x27;Hourglass feedback: &#x27; + type,
+          body: msg + &#x27;\n\n(Anonymous. Sent from the &quot;&#x27; + (screen || &#x27;?&#x27;) + &#x27;&quot; screen at &#x27; + new Date().toISOString() + &#x27;)&#x27;
+        });
+      } catch (mailErr) { // email not allowed yet or over the daily limit: the sheet still has it
+        note = &#x27;email failed: &#x27; + String(mailErr).slice(0, 200);
+      }
+      getSheet_(FEEDBACK, F_HEADERS).appendRow([new Date().toISOString(), safe_(type), safe_(msg), safe_(screen), note]);
+      return out_({ ok: true });
+    }
+    if (!/^P-[A-Z0-9]{8}$/.test(String(d.code || &#x27;&#x27;))) return out_({ ok: false, error: &#x27;bad code&#x27; });
+
+    if (d.action === &#x27;consent&#x27;) {
+      touchParticipant_(d.code, true);
+      return out_({ ok: true });
+    }
+
+    // A weekly stress check-in (PSS-4 answers 0-4 and a mood 1-5), one row per participant per date.
+    if (d.action === &#x27;checkin&#x27;) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(d.date || &#x27;&#x27;))) return out_({ ok: false, error: &#x27;bad entry&#x27; });
+      const a = Array.isArray(d.a) ? d.a.map(Number) : [];
+      const mood = Number(d.mood);
+      if (a.length !== 4 || a.some(v =&gt; !(v &gt;= 0 &amp;&amp; v &lt;= 4 &amp;&amp; v === Math.floor(v))) || !(mood &gt;= 1 &amp;&amp; mood &lt;= 5)) return out_({ ok: false, error: &#x27;bad checkin&#x27; });
+      const score = a[0] + (4 - a[1]) + (4 - a[2]) + a[3];
+      const cs = getSheet_(CHECKINS, C_HEADERS);
+      const crow = [d.code, d.date, a[0], a[1], a[2], a[3], score, mood, new Date().toISOString()];
+      const cv = cs.getDataRange().getValues();
+      let ci = -1;
+      for (let i = 1; i &lt; cv.length; i++) if (cv[i][0] === d.code &amp;&amp; String(cv[i][1]) === d.date) { ci = i + 1; break; }
+      if (ci &gt; 0) cs.getRange(ci, 1, 1, crow.length).setValues([crow]); else cs.appendRow(crow);
+      touchParticipant_(d.code, false);
+      return out_({ ok: true, updated: ci &gt; 0 });
+    }
+
+    if (!LABELS[d.category] || !/^\d{4}-\d{2}-\d{2}$/.test(String(d.date || &#x27;&#x27;))) return out_({ ok: false, error: &#x27;bad entry&#x27; });
+    const sh = getSheet_(SHEET_NAME, HEADERS);
+    const label = LABELS[d.category];
+    const match = r =&gt; r[0] === d.code &amp;&amp; r[1] === label &amp;&amp; String(r[2]) === d.date;
+    const values = sh.getDataRange().getValues();
+    let rowIndex = -1;
+    for (let i = 1; i &lt; values.length; i++) if (match(values[i])) { rowIndex = i + 1; break; }
+
+    if (d.action === &#x27;delete&#x27;) {
+      // Keep the data; just mark it.
+      if (rowIndex &gt; 0) sh.getRange(rowIndex, 7).setValue(&#x27;Deleted in app &#x27; + new Date().toISOString());
+      return out_({ ok: true });
+    }
+
+    if (d.action === &#x27;upsert&#x27;) {
+      const hours = Number(d.hours);
+      const rating = d.rating === null || d.rating === undefined || d.rating === &#x27;&#x27; ? &#x27;&#x27; : Number(d.rating);
+      if (!(hours &gt;= 0 &amp;&amp; hours &lt;= 24)) return out_({ ok: false, error: &#x27;bad hours&#x27; });
+      if (rating !== &#x27;&#x27; &amp;&amp; !(rating &gt;= 1 &amp;&amp; rating &lt;= 10)) return out_({ ok: false, error: &#x27;bad rating&#x27; });
+      const row = [d.code, label, d.date, hours, rating, new Date().toISOString(), &#x27;Active&#x27;];
+      if (rowIndex &gt; 0) sh.getRange(rowIndex, 1, 1, row.length).setValues([row]);
+      else sh.appendRow(row);
+      touchParticipant_(d.code, false);
+      return out_({ ok: true, updated: rowIndex &gt; 0 });
+    }
+
+    return out_({ ok: false, error: &#x27;unknown action&#x27; });
+  } catch (err) {
+    return out_({ ok: false, error: String(err) });
+  } finally {
+    try { lock.releaseLock(); } catch (x) {}
+  }
+}
+
+function touchParticipant_(code, consented) {
+  const sh = getSheet_(PARTICIPANTS, P_HEADERS);
+  const values = sh.getDataRange().getValues();
+  const now = new Date().toISOString();
+  for (let i = 1; i &lt; values.length; i++) {
+    if (values[i][0] === code) { sh.getRange(i + 1, 3).setValue(now); return; }
+  }
+  sh.appendRow([code, consented ? now : &#x27;&#x27;, now]);
+}
+
+function getSheet_(name, headers) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(name);
+  if (!sh) sh = ss.insertSheet(name);
+  if (sh.getLastRow() === 0) {
+    sh.appendRow(headers);
+    sh.getRange(1, 1, 1, headers.length).setFontWeight(&#x27;bold&#x27;);
+    sh.setFrozenRows(1);
+  } else if (sh.getLastColumn() &lt; headers.length) {
+    sh.getRange(1, 1, 1, headers.length).setValues([headers]).setFontWeight(&#x27;bold&#x27;); // adds new columns to an older sheet
+  }
+  if (name === SHEET_NAME) sh.getRange(&#x27;C:C&#x27;).setNumberFormat(&#x27;@&#x27;); // keep dates as plain text (YYYY-MM-DD)
+  if (name === CHECKINS) sh.getRange(&#x27;B:B&#x27;).setNumberFormat(&#x27;@&#x27;);
+  return sh;
+}
+
+// Stops text typed by a user from being run as a spreadsheet formula.
+function safe_(t) {
+  return /^[=+\-@]/.test(t) ? &quot;&#x27;&quot; + t : t;
+}
+
+function out_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+// ---------- Reminder timer (SETUP.md, step 5) ----------
+// Run this function once from the Apps Script editor (select it, press Run, approve).
+function setupReminderTimer() {
+  ScriptApp.getProjectTriggers().filter(t =&gt; t.getHandlerFunction() === &#x27;sendDueReminders&#x27;).forEach(t =&gt; ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger(&#x27;sendDueReminders&#x27;).timeBased().everyMinutes(1) // Apps Script&#x27;s fastest timer. Use 5 if many students use the app (free Firebase read limits).create();
+  sendDueReminders();
+}
+
+function sendDueReminders() {
+  const base = APP_URL.replace(/\/app\/?$/, &#x27;&#x27;).replace(/\/$/, &#x27;&#x27;); // works with or without a trailing /app/
+  const r = UrlFetchApp.fetch(base + &#x27;/api/reminders?key=&#x27; + encodeURIComponent(CRON_SECRET), { muteHttpExceptions: true });
+  console.log(r.getResponseCode() + &#x27; &#x27; + r.getContentText());
+}
+
+// Run this once from the editor (select it, press Run, approve) so Google lets the script send you email, then send yourself a test.
+function testEmail() {
+  MailApp.sendEmail(Session.getEffectiveUser().getEmail(), &#x27;Hourglass feedback email test&#x27;, &#x27;If you can read this, feedback from the app will be emailed to you.&#x27;);
+  console.log(&#x27;Sent to &#x27; + Session.getEffectiveUser().getEmail());
+}
+
+// Run this from the editor to check that the sheet works (it adds a TEST row you can delete).
+function testWrite() {
+  const res = doPost({ postData: { contents: JSON.stringify({ key: STUDY_KEY, code: &#x27;P-TEST0000&#x27;, action: &#x27;upsert&#x27;, category: &#x27;sleep&#x27;, date: &#x27;2000-01-01&#x27;, hours: 8, rating: 5 }) } });
+  console.log(res.getContent());
+}
+</pre></div></div>
+<script>
+document.getElementById('copy').addEventListener('click',async()=>{
+  const t=document.getElementById('code').textContent,ok=document.getElementById('ok');
+  try{await navigator.clipboard.writeText(t);ok.textContent='Copied! Now paste it into Apps Script.';}
+  catch(e){const r=document.createRange();r.selectNodeContents(document.getElementById('code'));const s=getSelection();s.removeAllRanges();s.addRange(r);try{document.execCommand('copy');ok.textContent='Copied! Now paste it into Apps Script.';}catch(x){ok.textContent='Press Ctrl+C (Cmd+C) to copy the selected text.';}}
+});
+</script></body></html>
