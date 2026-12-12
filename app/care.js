@@ -48,7 +48,9 @@ const MILESTONES = { 3: 'Three days in a row!', 7: 'A whole week. Great habit!',
 const dismissKey = k => `hg_dis_${k}_${todayISO()}`;
 const dismissed = k => { try { return localStorage.getItem(dismissKey(k)) === '1'; } catch { return false; } };
 const daysSince = iso => daysBetween(iso, todayISO());
-export function checkinDue() { const l = checkins().pop(); return !l || daysSince(l.date) >= 7; }
+// A "week" starts on Sunday. The check-in is done once per week, so it can't be repeated every day.
+const SUN = iso => { let d = iso; while (new Date(d + 'T12:00:00').getDay() !== 0) d = addDays(d, -1); return d; };
+export function checkinDue() { const l = checkins().pop(); return !l || l.date < SUN(todayISO()); }
 
 export function logTopHTML(logs) {
   const { cur, best, loggedToday } = streaks(logs);
@@ -61,9 +63,14 @@ export function logTopHTML(logs) {
   const last = checkins().pop();
   if (last && daysSince(last.date) <= 7 && isRough(last) && !dismissed('rough')) {
     parts.push(`<div class="nudge help"><div><b>Rough week?</b><small>You're not alone. There are people you can talk to right now.</small></div><button class="btn small" data-action="goto" data-t="help">Get help</button><button class="icon-btn x" data-action="nudge-hide" data-k="rough" aria-label="Hide">×</button></div>`);
-  } else if (checkinDue() && !dismissed('checkin')) {
-    parts.push(`<div class="nudge"><div><b>Weekly check-in</b><small>${last ? `It's been ${daysSince(last.date)} days.` : 'Takes about 30 seconds.'} How stressed have you felt lately?</small></div><button class="btn small" data-action="goto" data-t="checkin">Check in</button><button class="icon-btn x" data-action="nudge-hide" data-k="checkin" aria-label="Hide">×</button></div>`);
-  } else if (!loggedToday && new Date().getHours() >= 17 && !dismissed('log')) {
+  }
+  // the weekly summary (with the stress check-in): highlighted when it's due, a quiet link the rest of the time
+  if (checkinDue() && !dismissed('week')) {
+    parts.push(`<div class="nudge"><div><b>Your weekly summary is ready</b><small>See how your week went and do a 30-second stress check-in.</small></div><button class="btn small" data-action="goto" data-t="week">Open</button><button class="icon-btn x" data-action="nudge-hide" data-k="week" aria-label="Hide">×</button></div>`);
+  } else {
+    parts.push(`<div class="nudge quiet"><div><b>Weekly summary</b><small>${checkinDue() ? 'Ready to open.' : 'Your check-in is done for this week.'}</small></div><button class="btn small" data-action="goto" data-t="week">Open</button></div>`);
+  }
+  if (!loggedToday && new Date().getHours() >= 17 && !dismissed('log')) {
     parts.push(`<div class="nudge"><div><b>You haven't logged today</b><small>${cur > 0 ? `A quick log keeps your ${cur}-day streak alive.` : 'It only takes a minute.'}</small></div><button class="icon-btn x" data-action="nudge-hide" data-k="log" aria-label="Hide">×</button></div>`);
   }
   return parts.join('');
@@ -95,6 +102,23 @@ export function nudgeQueue(logs, profile, now = Date.now()) {
     if (at <= now) continue;
     const text = i === 0 && cur >= 2 ? `Log today to keep your ${cur}-day streak 🔥` : NUDGES[(da + mo) % NUDGES.length];
     out.push({ at, key: 'n:' + ymd(iso), text });
+  }
+  return out;
+}
+
+// ---------- Sunday notification for the weekly summary ----------
+// On by default (needs alerts turned on for the device). Skipped for today once the check-in is done.
+export const weeklyCfg = p => ({ on: p?.weekly?.on !== false, time: /^\d{2}:\d{2}$/.test(p?.weekly?.time || '') ? p.weekly.time : '17:00' });
+export function weeklyQueue(profile, now = Date.now()) {
+  const cfg = weeklyCfg(profile);
+  if (!cfg.on) return [];
+  const [h, mi] = cfg.time.split(':').map(Number), t0 = todayISO(), out = [];
+  for (let i = 0; i < 21; i++) {
+    const iso = addDays(t0, i);
+    if (new Date(iso + 'T12:00:00').getDay() !== 0) continue; // Sundays only
+    if (i === 0 && !checkinDue()) continue; // already did this week's
+    const [y, mo, da] = iso.split('-').map(Number), at = new Date(y, mo - 1, da, h, mi).getTime();
+    if (at > now) out.push({ at, key: 'w:' + ymd(iso), text: 'Your weekly summary is ready. See how your week went and check in.', url: '/app/?week=1' });
   }
   return out;
 }
@@ -142,7 +166,7 @@ export function summaryHTML(logs) {
     ${tips.map(t => `<div class="insight" data-cat="rating">${C.ic('info')}<span>${esc(t)}</span></div>`).join('')}</div>`;
 }
 
-// ---------- the Check-in tab ----------
+// ---------- the Weekly summary page (summary + stress check-in) ----------
 function barsSVG(list) {
   const pts = list.slice(-10);
   if (!pts.length) return '';
@@ -164,22 +188,26 @@ function resultCard(c) {
     <p>${esc(BAND_TEXT[b.k])}</p>
     ${isRough(c) ? '<button class="btn" style="margin-top:10px" data-action="goto" data-t="help">Open the Get help page</button>' : ''}</div>`;
 }
-export function renderCheckin() {
+let redoing = false;
+export function renderWeek() {
   const { $, state } = C, p = state.profile, list = checkins(), last = list[list.length - 1];
-  const today = last && last.date === todayISO();
-  $('#tab-checkin').innerHTML = `
-    <div class="pagehead" data-cat="rating"><span class="ico">${C.ic('heart')}</span><div><h2>Check-in</h2><p>How stressed have you felt? 30 seconds, once a week.</p></div></div>
-    ${resultCard(last)}
-    <form data-form="checkin" class="card" id="ck-form"><h3>${today ? "Update today's check-in" : last && !checkinDue() ? 'Check in again' : 'This week'}</h3>
+  const done = !checkinDue(), canRedo = done && last && last.date === todayISO();
+  const showForm = !done || redoing;
+  $('#tab-week').innerHTML = `
+    <p style="margin:6px 0"><button class="btn small" data-action="goto" data-t="log">${C.ic('left', 'sm')} Back</button></p>
+    <div class="pagehead" data-cat="rating"><span class="ico">${C.ic('chart')}</span><div><h2>Weekly summary</h2><p>Your week, plus a 30-second stress check-in. New every Sunday.</p></div></div>
+    <div id="ck-summary">${summaryHTML(state.logs)}</div>
+    ${done ? resultCard(last) : ''}
+    ${done && !showForm ? `<div class="card"><p style="margin:0">${C.ic('check', 'sm')} <b>Check-in done for this week.</b> The next one opens on Sunday.${canRedo ? ' <button type="button" class="btn small" data-action="ck-redo" style="margin-left:6px">Fix my answers</button>' : ''}</p></div>` : ''}
+    ${showForm ? `<form data-form="checkin" class="card" id="ck-form"><h3>${redoing ? "Fix today's check-in" : 'Stress check-in'}</h3>
       <p class="muted">In the last week, how often have you…</p>
       ${PSS.map((q, i) => `<div class="qrow"><p class="qtext">${i + 1}. …${esc(q.q)}?</p><input type="hidden" name="q${i}" value="">
         <div class="ans5" role="group" aria-label="${esc(q.q)}">${FREQ.map((t, v) => `<button type="button" class="ans" data-action="ck-pick" data-q="${i}" data-v="${v}">${esc(t)}</button>`).join('')}</div></div>`).join('')}
       <div class="qrow"><p class="qtext">5. How's your mood overall this week?</p><input type="hidden" name="mood" value="">
         <div class="moods" role="group" aria-label="Mood">${MOODS.map(([v, e, t]) => `<button type="button" class="ans mood" data-action="ck-pick" data-q="m" data-v="${v}"><span>${e}</span>${esc(t)}</button>`).join('')}</div></div>
       <button class="primary">${C.ic('check')} Save check-in</button>
-      <p class="muted" style="margin-top:10px">This is a quick self-check, not a medical test or a diagnosis. Based on the 4-question Perceived Stress Scale.</p></form>
+      <p class="muted" style="margin-top:10px">This is a quick self-check, not a medical test or a diagnosis. Based on the 4-question Perceived Stress Scale.</p></form>` : ''}
     ${list.length ? `<div class="card chartwrap"><h3>Your stress over time</h3><p class="muted">Lower is calmer. Scores run from 0 to 16.</p>${barsSVG(list)}</div>` : ''}
-    <div id="ck-summary">${summaryHTML(state.logs)}</div>
     ${sharing(p)
       ? `<div class="card"><p style="margin:0">${C.ic('lock', 'sm')} <b>Shared for research.</b> Your check-ins go to the study with your logs, under your random study code (never your name). To stop, open Settings → Research sharing → <b>Stop sharing</b>.</p></div>`
       : '<div class="card"><p class="muted" style="margin:0">Your check-ins stay private. If you would like to add your logs and check-ins to the research study, you can turn on research sharing in Settings.</p></div>'}`;
@@ -248,6 +276,10 @@ export function settingsHTML() {
       <p class="muted">A friendly notification in the evening if you haven't logged yet. If you already logged, it stays quiet. It needs "Turn on alerts for this device" above.</p>
       <form data-form="nudge"><div class="row" style="margin-top:8px"><input type="time" name="t" value="${esc(n.time || '19:30')}" aria-label="Nudge time" required><button class="primary">${n.on ? 'Save time' : 'Turn on'}</button></div></form>
       ${n.on ? '<div class="stack"><button class="btn" data-action="nudge-off">Turn the nudge off</button></div>' : ''}</div>`,
+    weekly: `<div class="card"><h3>${ic('bell')} Sunday weekly summary</h3>
+      <p class="muted">Every Sunday you get a notification with your weekly summary and stress check-in. It needs "Turn on alerts for this device" above.</p>
+      <form data-form="weekly"><div class="row" style="margin-top:8px"><input type="time" name="t" value="${esc(weeklyCfg(p).time)}" aria-label="Sunday notification time" required><button class="primary">${weeklyCfg(p).on ? 'Save time' : 'Turn on'}</button></div></form>
+      ${weeklyCfg(p).on ? '<div class="stack"><button class="btn" data-action="weekly-off">Turn the Sunday alert off</button></div>' : ''}</div>`,
     help: `<p class="setgrp">Help</p>
       <div class="card"><h3>${ic('chat')} Feedback and help</h3><p class="muted">Something broken or an idea to make Hourglass better? Tell me. It's anonymous.</p>
         <div class="stack"><button class="btn" data-action="feedback">${ic('chat')} Send feedback</button><button class="btn" data-action="tour-open">Take the tour again</button><button class="btn" data-action="goto" data-t="help">${ic('life')} Get help (crisis lines and tips)</button></div></div>`
@@ -283,8 +315,8 @@ export function maybeConsentUpdate() {
 const TOUR = [
   { e: '⌛', t: 'Welcome to Hourglass', b: 'Hourglass helps you see where your time goes and how you feel, so you can build calmer, more balanced days. Here is a 30-second tour.' },
   { e: '📝', t: 'Log your day', b: 'Each evening, tap Log and add how long you slept, studied and had free time. It takes about a minute, and logging every day builds a streak 🔥.' },
-  { e: '📈', t: 'See your trends', b: 'The Sleep, Study and Free tabs turn your logs into simple graphs. The Check-in tab adds a weekly summary of your week.' },
-  { e: '💜', t: 'Check in on stress', b: 'Once a week, answer 4 quick questions to track how stressed you feel. If a week is rough, the Get help tab has people you can reach any time.' },
+  { e: '📈', t: 'See your trends', b: 'The Sleep, Study and Free tabs turn your logs into simple graphs. Every Sunday you also get a weekly summary of your week.' },
+  { e: '💜', t: 'Check in on stress', b: 'Your Sunday weekly summary includes 4 quick questions about how stressed you feel. If a week is rough, the Get help tab has people you can reach any time.' },
   { e: '🗓️', t: 'Plan and get reminded', b: 'Use To-do, Schedule and Calendar for your days, with reminders. The AI tab can add events and write emails for you. Turn on alerts in Settings so reminders work even when the app is closed.' },
   { e: '📱', t: 'Put it on your phone', b: 'On iPhone, tap Share, then Add to Home Screen. Only you can see your data. Use the speech-bubble button at the top any time to send feedback.' }
 ];
@@ -314,6 +346,8 @@ export const careActions = {
   },
   'consent-update-yes': async () => { C.closeModal(); await C.patchProfile({ consentV: 2 }); C.toast('Thank you. Your check-ins will be included.'); syncCheckins(); },
   'consent-update-no': async () => { C.closeModal(); await C.stopResearch(); },
+  'weekly-off': async () => { await C.patchProfile({ weekly: { ...(C.state.profile.weekly || {}), on: false } }); C.toast('Sunday alert turned off.'); C.afterNudge(); },
+  'ck-redo': () => { redoing = true; renderWeek(); },
   'nudge-hide': b => { try { localStorage.setItem(dismissKey(b.dataset.k), '1'); } catch {} C.refreshLog(); },
   'nudge-off': async () => { await C.patchProfile({ nudge: { ...(C.state.profile.nudge || {}), on: false } }); C.toast('Nudge turned off.'); C.afterNudge(); },
   'help-ask': b => {
@@ -335,10 +369,18 @@ export const careForms = {
     const answers = a.map(Number), c = { date: todayISO(), a: answers, score: pssScore(answers), mood: +mood };
     const list = [...checkins().filter(x => x.date !== c.date), c].sort((x, y) => x.date.localeCompare(y.date)).slice(-104);
     await C.patchProfile({ checkins: list });
-    renderCheckin();
+    redoing = false;
+    C.afterNudge(); // today's Sunday alert is not needed once the check-in is done
+    renderWeek();
     window.scrollTo({ top: 0, behavior: 'smooth' });
     C.toast('Check-in saved ✓');
     syncCheckins();
+  },
+  weekly: async f => {
+    const was = weeklyCfg(C.state.profile).on;
+    await C.patchProfile({ weekly: { on: true, time: f.t.value } });
+    C.toast(was ? 'Sunday alert time saved ✓' : 'Sunday alert is on ✓' + (C.state.pushOn ? '' : ' Turn on alerts for this device to receive it.'));
+    C.afterNudge();
   },
   nudge: async f => {
     const was = !!C.state.profile.nudge?.on;

@@ -33,7 +33,6 @@ const TABS = [
   { id: 'sleep', label: 'Sleep', long: 'Sleep trend', icon: 'moon', cat: 'sleep' },
   { id: 'work', label: 'Study', long: 'Study / Work trend', icon: 'work', cat: 'work' },
   { id: 'free', label: 'Free', long: 'Free time trend', icon: 'sun', cat: 'free' },
-  { id: 'checkin', label: 'Check-in', long: 'Stress check-in', icon: 'heart', cat: 'rating' },
   { id: 'todo', label: 'To-do', long: 'To-do list', icon: 'todo', cat: 'todo' },
   { id: 'schedule', label: 'Schedule', long: 'Schedule', icon: 'clock', cat: 'schedule' },
   { id: 'calendar', label: 'Calendar', long: 'Calendar', icon: 'cal' },
@@ -296,6 +295,7 @@ if (auth) {
       renderNav();
       show('app');
       startListeners();
+      if (new URLSearchParams(location.search).get('week') === '1') { state.tab = 'week'; history.replaceState(null, '', location.pathname); } // opened from the Sunday notification
       setTab(state.tab);
       flushQueue();
       Care.syncCheckins();
@@ -319,7 +319,7 @@ let queueTimer;
 function scheduleQueue() { clearTimeout(queueTimer); queueTimer = setTimeout(syncQueue, 1500); }
 async function syncQueue() {
   if (!state.profile || !(state.pushOn || (state.profile.subs || []).length)) return;
-  const queue = [...Rem.buildQueue({ events: state.deadlines, schedule: state.schedule }), ...Care.nudgeQueue(state.logs, state.profile)].sort((a, b) => a.at - b.at).slice(0, 140);
+  const queue = [...Rem.buildQueue({ events: state.deadlines, schedule: state.schedule }), ...Care.nudgeQueue(state.logs, state.profile), ...Care.weeklyQueue(state.profile)].sort((a, b) => a.at - b.at).slice(0, 140);
   if (JSON.stringify(queue) === JSON.stringify(state.profile.queue || [])) return;
   try { await patchProfile({ queue }); } catch (e) { console.warn('reminder list not saved', e); }
 }
@@ -359,7 +359,7 @@ function setTab(tab) {
   if (tab === 'log') { renderLogSkeleton(); renderLogTop(); renderLogForm(); renderLogList(); }
   else if (CATS[tab]) renderTrend(tab);
   else if (tab === 'calendar') renderCalendar();
-  else if (tab === 'checkin') Care.renderCheckin();
+  else if (tab === 'week') Care.renderWeek();
   else if (tab === 'help') Care.renderHelp();
   else if (tab === 'todo') Plan.renderTodo();
   else if (tab === 'schedule') Plan.renderSchedule();
@@ -372,7 +372,7 @@ function renderData() {
   if (state.tab === 'log') { renderLogTop(); renderLogList(); }
   else if (CATS[state.tab]) renderTrend(state.tab);
   else if (state.tab === 'calendar') renderCalendar();
-  else if (state.tab === 'checkin') Care.refreshSummary();
+  else if (state.tab === 'week') Care.refreshSummary();
 }
 
 // ---------- log tab ----------
@@ -726,6 +726,7 @@ function renderSettings() {
       </div></div>
 
     ${Care.settingsHTML().nudge}
+    ${Care.settingsHTML().weekly}
 
     <div class="card"><h3>${ic('bell')} Event and schedule reminders</h3>
       <p class="muted">The reminders new events and schedule blocks start with. You can change them on each one, and add several, like in a real calendar.</p>
@@ -996,6 +997,7 @@ document.addEventListener('keydown', e => {
 document.addEventListener('input', e => {
   if (e.target.matches('#tab-ai textarea[name=q]')) { e.target.style.height = 'auto'; e.target.style.height = Math.min(e.target.scrollHeight, 150) + 'px'; }
 });
+navigator.serviceWorker?.addEventListener('message', ev => { if (ev.data?.hgOpen === 'week' && state.profile) setTab('week'); });
 window.addEventListener('online', () => { if (state.user) { flushQueue(); Care.syncCheckins(); } });
 
 // Switching an event between "with a time" and "all day" swaps the reminder choices.

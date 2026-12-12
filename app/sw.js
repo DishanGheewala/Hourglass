@@ -24,7 +24,11 @@ self.addEventListener('notificationclick', e => {
   const url = new URL(e.notification.data?.url || '/app/', self.location.origin).href;
   e.waitUntil((async () => {
     const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    for (const c of all) if (c.url.startsWith(self.location.origin + '/app')) { await c.focus(); return; }
+    for (const c of all) if (c.url.startsWith(self.location.origin + '/app')) {
+      await c.focus();
+      if (new URL(url).searchParams.get('week') === '1') c.postMessage({ hgOpen: 'week' }); // already open: switch it to the weekly summary
+      return;
+    }
     await self.clients.openWindow(url);
   })());
 });

@@ -61,7 +61,7 @@ export default async function handler(req, res) {
         done[a.time] = now.date;
       }
       for (const q of dueQ) {
-        const payload = JSON.stringify({ title: 'Hourglass', body: String(q.text || 'Reminder').slice(0, 200), url: '/app/', tag: 'hg-q-' + q.key });
+        const payload = JSON.stringify({ title: 'Hourglass', body: String(q.text || 'Reminder').slice(0, 200), url: /^\/app\/(\?week=1)?$/.test(q.url || '') ? q.url : '/app/', tag: 'hg-q-' + q.key });
         for (const s of subs) {
           try { await sendNotification(s, payload, { vapidDetails, TTL: 3600 }); sent++; }
           catch (e) { failed++; if (errors.length < 3) errors.push(`${e.statusCode || ''} ${String(e.body || e.message).slice(0, 120)}`.trim()); if (e.statusCode === 404 || e.statusCode === 410) dead.add(s.endpoint); else console.error('push failed', e.statusCode, e.body); }
