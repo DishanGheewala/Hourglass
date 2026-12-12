@@ -195,20 +195,21 @@ function resultCard(c) {
     <p>${esc(BAND_TEXT[b.k])}</p>
     ${isRough(c) ? '<button class="btn" style="margin-top:10px" data-action="goto" data-t="help">Open the Get help page</button>' : ''}</div>`;
 }
-let redoing = false;
+let redoing = false, ckHidden = false; // ckHidden: the student tucked the questions away for now
 export function renderWeek() {
   const { $, state } = C, p = state.profile, list = checkins(), last = list[list.length - 1];
   const done = doneThisWeek(), canRedo = done && last.date === todayISO();
   if (!canRedo) redoing = false;
-  const showForm = checkinDue() || redoing;
+  const showForm = (checkinDue() && !ckHidden) || redoing;
   $('#tab-week').innerHTML = `
     <p style="margin:6px 0"><button class="btn small" data-action="goto" data-t="log">${C.ic('left', 'sm')} Back</button></p>
     <div class="pagehead" data-cat="rating"><span class="ico">${C.ic('chart')}</span><div><h2>Weekly summary</h2><p>Last week, Monday to Sunday, plus a 30-second stress check-in on Mondays. New every Monday.</p></div></div>
     <div id="ck-summary">${summaryHTML(state.logs)}</div>
     ${done ? resultCard(last) : ''}
     ${done && !showForm ? `<div class="card"><p style="margin:0">${C.ic('check', 'sm')} <b>Check-in done for this week.</b> The next one opens on Monday.${canRedo ? ' <button type="button" class="btn small" data-action="ck-redo" style="margin-left:6px">Fix my answers</button>' : ' It was saved on ' + esc(fmtDate(last.date)) + ' and can no longer be changed, but you can delete it below.'}</p></div>` : ''}
-    ${!done && !showForm ? `<div class="card"><p style="margin:0">${C.ic('clock', 'sm')} <b>The weekly check-in opens on Monday.</b> It can only be done on the day your summary comes out.</p></div>` : ''}
-    ${showForm ? `<form data-form="checkin" class="card" id="ck-form"><div style="display:flex;align-items:center;justify-content:space-between;gap:10px"><h3>${redoing ? "Fix today's check-in" : 'Stress check-in'}</h3>${redoing ? `<button type="button" class="btn small" data-action="ck-redo-cancel">${C.ic('left', 'sm')} Back</button>` : ''}</div>
+    ${checkinDue() && ckHidden && !showForm ? `<div class="card"><p style="margin:0">${C.ic('check', 'sm')} <b>Stress check-in hidden.</b> <button type="button" class="btn small" data-action="ck-show" style="margin-left:6px">Show it</button></p></div>` : ''}
+    ${!done && !showForm && !checkinDue() ? `<div class="card"><p style="margin:0">${C.ic('clock', 'sm')} <b>The weekly check-in opens on Monday.</b> It can only be done on the day your summary comes out.</p></div>` : ''}
+    ${showForm ? `<form data-form="checkin" class="card" id="ck-form"><div style="display:flex;align-items:center;justify-content:space-between;gap:10px"><h3>${redoing ? "Fix today's check-in" : 'Stress check-in'}</h3>${redoing ? `<button type="button" class="btn small" data-action="ck-redo-cancel">${C.ic('left', 'sm')} Back</button>` : `<button type="button" class="btn small" data-action="ck-hide">Hide</button>`}</div>
       <p class="muted">In the last week, how often have you…</p>
       ${PSS.map((q, i) => `<div class="qrow"><p class="qtext">${i + 1}. …${esc(q.q)}?</p><input type="hidden" name="q${i}" value="">
         <div class="ans5" role="group" aria-label="${esc(q.q)}">${FREQ.map((t, v) => `<button type="button" class="ans" data-action="ck-pick" data-q="${i}" data-v="${v}">${esc(t)}</button>`).join('')}</div></div>`).join('')}
@@ -370,6 +371,8 @@ export const careActions = {
   'consent-update-yes': async () => { C.closeModal(); await C.patchProfile({ consentV: 2 }); C.toast('Thank you. Your check-ins will be included.'); syncCheckins(); },
   'consent-update-no': async () => { C.closeModal(); await C.stopResearch(); },
   'weekly-off': async () => { await C.patchProfile({ weekly: { ...(C.state.profile.weekly || {}), on: false } }); C.toast('Monday alert turned off.'); C.afterNudge(); },
+  'ck-hide': () => { ckHidden = true; renderWeek(); window.scrollTo({ top: 0 }); },
+  'ck-show': () => { ckHidden = false; renderWeek(); },
   'ck-redo': () => { redoing = true; renderWeek(); },
   'ck-redo-cancel': () => { redoing = false; renderWeek(); window.scrollTo({ top: 0 }); }, // hides the questions again, keeping the saved answers
   'ck-del': b => {
