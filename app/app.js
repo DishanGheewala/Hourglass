@@ -246,7 +246,7 @@ function stopListeners() { unsubs.forEach(u => u()); unsubs = []; }
 Plan.initPlan({ state, patchProfile: p => patchProfile(p), toast, onScheduleChange: () => { scheduleFeed(); scheduleQueue(); } });
 Rem.initReminders();
 Care.initCare({
-  state, $, $$, ic, toast, openModal, closeModal, patchProfile: p => patchProfile(p), post: item => postKeyed(item), researchReady, stopResearch: () => stopResearch(),
+  state, $, $$, ic, toast, openModal, closeModal, setTab: t => setTab(t), patchProfile: p => patchProfile(p), post: item => postKeyed(item), researchReady, stopResearch: () => stopResearch(),
   refreshLog: () => { if (state.tab === 'log') renderLogTop(); },
   afterNudge: () => { scheduleQueue(); if (state.tab === 'settings') renderSettings(); }
 });
@@ -295,7 +295,7 @@ if (auth) {
       renderNav();
       show('app');
       startListeners();
-      if (new URLSearchParams(location.search).get('week') === '1') { state.tab = 'week'; history.replaceState(null, '', location.pathname); } // opened from the Sunday notification
+      if (new URLSearchParams(location.search).get('week') === '1') { state.tab = 'week'; history.replaceState(null, '', location.pathname); } // opened from the Monday notification
       setTab(state.tab);
       flushQueue();
       Care.syncCheckins();
@@ -329,7 +329,7 @@ function startListeners() {
   firstLogs = true;
   unsubs.push(onSnapshot(logsCol(), snap => {
     state.logs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-    if (firstLogs) { firstLogs = false; backfillResearch(); Care.maybeTour(); Care.maybeConsentUpdate(); }
+    if (firstLogs) { firstLogs = false; backfillResearch(); Care.maybeTour(); Care.maybeConsentUpdate(); Care.maybeWeekPopup(); }
     renderData();
     if (state.profile?.nudge?.on) scheduleQueue(); // today's nudge is dropped once you have logged
   }, () => toast('Could not load your logs.')));
