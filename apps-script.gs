@@ -8,7 +8,8 @@
  *    log in the app, the row is only marked "Deleted in app", so collected data is kept.
  * 2. Records each consenting participant on the "Participants" tab.
  *    Optional stress check-ins (only from students who ticked the extra box) go to the "Check-ins" tab,
- *    and anonymous feedback from the app's feedback button goes to the "Feedback" tab.
+ *    and anonymous feedback from the app's feedback button is emailed to the Google account that owns
+ *    this script (if the email can't be sent it is saved on the "Feedback" tab instead, so nothing is lost).
  * 3. Optional: every minute, asks the Vercel app to send any reminder alerts that are due
  *    (run setupReminderTimer once; see SETUP.md, step 5).
  */
@@ -25,7 +26,7 @@ const P_HEADERS = ['Participant code', 'Consented at', 'Last seen'];
 const CHECKINS = 'Check-ins';
 const C_HEADERS = ['Participant code', 'Date', 'Q1 unable to control (0-4)', 'Q2 confident handling problems (0-4)', 'Q3 things going my way (0-4)', 'Q4 difficulties piling up (0-4)', 'PSS-4 score (0-16; Q2 and Q3 reversed)', 'Mood (1-5)', 'Last updated'];
 const FEEDBACK = 'Feedback';
-const F_HEADERS = ['Received', 'Type', 'Message', 'Screen'];
+const F_HEADERS = ['Received', 'Type', 'Message', 'Screen', 'Note'];
 const LABELS = { sleep: 'Sleep', work: 'Study/Work', free: 'Free time' };
 
 function doGet() {
@@ -43,7 +44,17 @@ function doPost(e) {
     if (d.action === 'feedback') {
       const msg = String(d.message || '').trim().slice(0, 1000);
       if (msg.length < 3) return out_({ ok: false, error: 'empty' });
-      getSheet_(FEEDBACK, F_HEADERS).appendRow([new Date().toISOString(), safe_(String(d.type || 'Other').slice(0, 20)), safe_(msg), safe_(String(d.screen || '').slice(0, 30))]);
+      const type = String(d.type || 'Other').replace(/[^A-Za-z ]/g, '').slice(0, 20) || 'Other';
+      const screen = String(d.screen || '').replace(/[^a-z]/g, '').slice(0, 30);
+      try {
+        MailApp.sendEmail({
+          to: Session.getEffectiveUser().getEmail(), // you: the account that owns this script
+          subject: 'Hourglass feedback: ' + type,
+          body: msg + '\n\n(Anonymous. Sent from the "' + (screen || '?') + '" screen at ' + new Date().toISOString() + ')'
+        });
+      } catch (mailErr) { // email not allowed yet or over the daily limit: keep it on the sheet instead
+        getSheet_(FEEDBACK, F_HEADERS).appendRow([new Date().toISOString(), safe_(type), safe_(msg), safe_(screen), 'email failed']);
+      }
       return out_({ ok: true });
     }
     if (!/^P-[A-Z0-9]{8}$/.test(String(d.code || ''))) return out_({ ok: false, error: 'bad code' });
@@ -151,6 +162,12 @@ function sendDueReminders() {
   const base = APP_URL.replace(/\/app\/?$/, '').replace(/\/$/, ''); // works with or without a trailing /app/
   const r = UrlFetchApp.fetch(base + '/api/reminders?key=' + encodeURIComponent(CRON_SECRET), { muteHttpExceptions: true });
   console.log(r.getResponseCode() + ' ' + r.getContentText());
+}
+
+// Run this once from the editor (select it, press Run, approve) so Google lets the script send you email, then send yourself a test.
+function testEmail() {
+  MailApp.sendEmail(Session.getEffectiveUser().getEmail(), 'Hourglass feedback email test', 'If you can read this, feedback from the app will be emailed to you.');
+  console.log('Sent to ' + Session.getEffectiveUser().getEmail());
 }
 
 // Run this from the editor to check that the sheet works (it adds a TEST row you can delete).
