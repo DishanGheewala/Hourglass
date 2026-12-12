@@ -29,6 +29,7 @@ const BAND_TEXT = {
 };
 
 const checkins = () => (Array.isArray(C.state.profile?.checkins) ? [...C.state.profile.checkins].filter(c => c && c.date && Array.isArray(c.a)).sort((a, b) => a.date.localeCompare(b.date)) : []);
+export const sharing = p => !!(p && p.consent && p.consentV >= 2);
 const isRough = c => c && (c.score >= 11 || c.mood === 1);
 
 // ---------- streaks ----------
@@ -179,18 +180,19 @@ export function renderCheckin() {
       <p class="muted" style="margin-top:10px">This is a quick self-check, not a medical test or a diagnosis. Based on the 4-question Perceived Stress Scale.</p></form>
     ${list.length ? `<div class="card chartwrap"><h3>Your stress over time</h3><p class="muted">Lower is calmer. Scores run from 0 to 16.</p>${barsSVG(list)}</div>` : ''}
     <div id="ck-summary">${summaryHTML(state.logs)}</div>
-    ${p.consent
-      ? `<div class="card"><label class="check"><input type="checkbox" id="ck-share" data-action="ck-share" ${p.shareCheckins ? 'checked' : ''}> Also share my check-in answers for research, under my random study code (never my name).</label><p class="muted" style="margin-top:6px">Optional. This is separate from sharing your logs, and you can turn it off any time. Answers already shared stay in the study anonymously.</p></div>`
-      : '<div class="card"><p class="muted">Your check-ins stay private. If you would like to add them to the research study, turn on research sharing in Settings.</p></div>'}`;
+    ${sharing(p)
+      ? `<div class="card"><p style="margin:0">${C.ic('lock', 'sm')} <b>Shared for research.</b> Your check-ins go to the study with your logs, under your random study code (never your name). To stop, open Settings → Research sharing → <b>Stop sharing</b>.</p></div>`
+      : '<div class="card"><p class="muted" style="margin:0">Your check-ins stay private. If you would like to add your logs and check-ins to the research study, you can turn on research sharing in Settings.</p></div>'}`;
 }
 export function refreshSummary() { const el = C.$('#ck-summary'); if (el) el.innerHTML = summaryHTML(C.state.logs); }
 
-// Sends check-ins to the research sheet. Only for students who agreed to research AND ticked the check-in box.
+// Check-ins are shared together with logs: automatically for students who agreed to research under the current consent (version 2).
+// They stop only when the student stops sharing in Settings.
 // Anything the sheet did not accept is simply tried again next time (so nothing is lost if the sheet script is old).
 let syncing = false;
 export async function syncCheckins() {
   const { state } = C, p = state.profile;
-  if (syncing || !state.user || !p?.consent || !p.shareCheckins || !C.researchReady()) return;
+  if (syncing || !state.user || !sharing(p) || !C.researchReady()) return;
   syncing = true;
   const key = 'hg_ck_' + state.user.uid;
   try {
@@ -258,6 +260,18 @@ function openFeedback() {
       <div class="stack"><button class="primary">${C.ic('send')} Send</button><button type="button" class="btn" data-action="close-modal">Cancel</button></div></form>`);
 }
 
+// ---------- study update for people who joined before check-ins existed ----------
+// They agreed to share logs only, so they are asked once before check-ins are included.
+export function maybeConsentUpdate() {
+  const p = C.state.profile;
+  if (!p || !p.consent || p.consentV >= 2 || !C.$('#modal').hidden) return;
+  C.openModal(`<h2>Study update</h2>
+    <p>You're sharing your logs with the Hourglass research study. Hourglass now has a weekly <b>stress check-in</b>.</p>
+    <p>If you keep sharing, your check-in answers and mood will also be copied to the study under your random study code, never your name or User ID. Results are only reported as group totals.</p>
+    <p>It's your choice. You can stop sharing any time in Settings, and the app works the same either way.</p>
+    <div class="stack"><button class="primary" data-action="consent-update-yes">Keep sharing (logs and check-ins)</button><button class="btn" data-action="consent-update-no">Stop sharing</button></div>`);
+}
+
 // ---------- first-time tour ----------
 const TOUR = [
   { e: '⌛', t: 'Welcome to Hourglass', b: 'Hourglass helps you see where your time goes and how you feel, so you can build calmer, more balanced days. Here is a 30-second tour.' },
@@ -291,11 +305,8 @@ export const careActions = {
     f[q].value = b.dataset.v;
     b.parentElement.querySelectorAll('.ans').forEach(x => x.classList.toggle('on', x === b));
   },
-  'ck-share': async b => {
-    await C.patchProfile({ shareCheckins: b.checked });
-    C.toast(b.checked ? 'Check-ins will be shared for research under your random code.' : 'Check-ins stay private again.');
-    if (b.checked) syncCheckins();
-  },
+  'consent-update-yes': async () => { C.closeModal(); await C.patchProfile({ consentV: 2 }); C.toast('Thank you. Your check-ins will be included.'); syncCheckins(); },
+  'consent-update-no': async () => { C.closeModal(); await C.stopResearch(); },
   'nudge-hide': b => { try { localStorage.setItem(dismissKey(b.dataset.k), '1'); } catch {} C.refreshLog(); },
   'nudge-off': async () => { await C.patchProfile({ nudge: { ...(C.state.profile.nudge || {}), on: false } }); C.toast('Nudge turned off.'); C.afterNudge(); },
   feedback: () => openFeedback(),

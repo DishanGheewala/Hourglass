@@ -175,12 +175,12 @@ function askConsent() {
     openModal(`
       <h2>Research consent</h2>
       <p>Hourglass is also a school research project about how students spend their time.</p>
-      <p><b>If you say yes:</b> your sleep, study/work and free-time logs (hours, sleepiness and productivity ratings, and dates) are copied to a private research spreadsheet. The spreadsheet uses a random study code, never your User ID, and we collect no name, email or school account. Results are only reported as group totals, so <b>your identity will not be disclosed</b>.</p>
-      <p>Your calendar, emails, files and anything you ask the AI assistant are never shared. Your weekly stress check-in answers are only shared if you separately tick a box on the Check-in page.</p>
-      <p><b>It's your choice.</b> The app works exactly the same if you say no. You can stop sharing any time in Settings. Logs that were already shared stay in the study, anonymously, under your random code.</p>
+      <p><b>If you say yes:</b> your sleep, study/work and free-time logs (hours, sleepiness and productivity ratings, and dates) <b>and your weekly stress check-in answers and mood</b> are copied to a private research spreadsheet. The spreadsheet uses a random study code, never your User ID, and we collect no name, email or school account. Results are only reported as group totals, so <b>your identity will not be disclosed</b>.</p>
+      <p>Your calendar, emails, files and anything you ask the AI assistant are never shared.</p>
+      <p><b>It's your choice.</b> The app works exactly the same if you say no. You can stop sharing any time in Settings. Logs and check-ins that were already shared stay in the study, anonymously, under your random code.</p>
       <label class="check"><input type="checkbox" id="c-age"> I'm 18 or older, or my parent/guardian says I can take part.</label>
       <div class="stack">
-        <button class="primary" id="c-yes" disabled>I consent: share my logs for research</button>
+        <button class="primary" id="c-yes" disabled>I consent: share my logs and check-ins for research</button>
         <button class="btn" id="c-no">No thanks: keep my data private</button>
       </div>`);
     $('#c-age').addEventListener('change', e => { $('#c-yes').disabled = !e.target.checked; });
@@ -247,7 +247,7 @@ function stopListeners() { unsubs.forEach(u => u()); unsubs = []; }
 Plan.initPlan({ state, patchProfile: p => patchProfile(p), toast, onScheduleChange: () => { scheduleFeed(); scheduleQueue(); } });
 Rem.initReminders();
 Care.initCare({
-  state, $, $$, ic, toast, openModal, closeModal, patchProfile: p => patchProfile(p), post: item => postKeyed(item), researchReady,
+  state, $, $$, ic, toast, openModal, closeModal, patchProfile: p => patchProfile(p), post: item => postKeyed(item), researchReady, stopResearch: () => stopResearch(),
   refreshLog: () => { if (state.tab === 'log') renderLogTop(); },
   afterNudge: () => { scheduleQueue(); if (state.tab === 'settings') renderSettings(); }
 });
@@ -283,7 +283,7 @@ if (auth) {
         const consent = await askConsent();
         await setDoc(uref(), {
           userId: user.email.split('@')[0], participantCode: snap.exists() && snap.data().participantCode ? snap.data().participantCode : genCode(),
-          consent, consentAt: serverTimestamp(), theme: document.documentElement.dataset.theme,
+          consent, consentV: consent ? 2 : 0, consentAt: serverTimestamp(), theme: document.documentElement.dataset.theme,
           displayName: '', linked: {}, createdAt: serverTimestamp()
         }, { merge: true });
         snap = await getDoc(uref());
@@ -329,7 +329,7 @@ function startListeners() {
   firstLogs = true;
   unsubs.push(onSnapshot(logsCol(), snap => {
     state.logs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-    if (firstLogs) { firstLogs = false; backfillResearch(); Care.maybeTour(); }
+    if (firstLogs) { firstLogs = false; backfillResearch(); Care.maybeTour(); Care.maybeConsentUpdate(); }
     renderData();
     if (state.profile?.nudge?.on) scheduleQueue(); // today's nudge is dropped once you have logged
   }, () => toast('Could not load your logs.')));
@@ -745,26 +745,27 @@ function renderSettings() {
         <label for="s-new2">Confirm new password</label><input id="s-new2" type="password" name="nw2" autocomplete="new-password" required>
         <button class="primary">Change password</button></form></div>
     <div class="card"><h3>Research sharing</h3>
-      <p>${p.consent ? 'You agreed to share your logs for research, under a random study code.' : 'You are not sharing data for research.'}</p>
+      <p>${p.consent ? (p.consentV >= 2 ? 'You agreed to share your logs and stress check-ins for research, under a random study code. Sharing stays on until you stop it.' : 'You agreed to share your logs for research, under a random study code.') : 'You are not sharing data for research.'}</p>
       <p class="muted">Your study code: <b>${esc(p.participantCode)}</b> (used instead of your name or User ID).${p.consent && status ? ` Last sync: ${esc(status)}.` : ''}</p>
-      <div class="stack">${p.consent ? `${admin ? '<button class="btn" data-action="research-test">Test the spreadsheet connection</button>' : ''}<button class="btn" data-action="research-stop">Stop sharing new logs</button>` : '<button class="btn" data-action="research-start">I agree to share my logs for research</button>'}</div></div>
+      <div class="stack">${p.consent ? `${admin ? '<button class="btn" data-action="research-test">Test the spreadsheet connection</button>' : ''}<button class="btn" data-action="research-stop">Stop sharing</button>` : '<button class="btn" data-action="research-start">I agree to share my logs and check-ins for research</button>'}</div></div>
     <div class="card"><h3>Account</h3>
       <div class="stack"><button class="btn" data-action="logout">Log out</button><button class="btn danger" data-action="delete-account">Delete my account and data</button></div></div>
     <div class="card"><h3>About</h3><p class="muted" style="margin:0"><a href="/privacy.html" target="_blank" rel="noopener">Privacy Policy</a> &nbsp;·&nbsp; <a href="/terms.html" target="_blank" rel="noopener">Terms of Service</a></p></div>`;
 }
 
 async function stopResearch() {
-  if (!confirm('Stop sharing new logs for research? Logs you already shared stay in the study, anonymously.')) return;
+  if (!confirm('Stop sharing for research? This stops both your logs and your stress check-ins. What you already shared stays in the study, anonymously.')) return;
   lsDel(qKey());
   await patchProfile({ consent: false });
-  toast('Sharing stopped. New logs will stay private.');
+  toast('Sharing stopped. New logs and check-ins will stay private.');
   renderSettings();
 }
 async function startResearch() {
   const yes = await askConsent();
   if (!yes) return;
-  await patchProfile({ consent: true });
+  await patchProfile({ consent: true, consentV: 2 });
   sendResearch({ action: 'consent' });
+  Care.syncCheckins();
   state.logs.forEach(l => sendResearch({ action: 'upsert', category: l.category, date: l.date, hours: l.hours, rating: l.rating ?? null }));
   toast('Thank you. Sharing is on.');
   renderSettings();
