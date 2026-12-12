@@ -725,7 +725,8 @@ function renderSettings() {
       <p class="muted">Your study code: <b>${esc(p.participantCode)}</b> (used instead of your name or User ID).${p.consent && status ? ` Last sync: ${esc(status)}.` : ''}</p>
       <div class="stack">${p.consent ? `${admin ? '<button class="btn" data-action="research-test">Test the spreadsheet connection</button>' : ''}<button class="btn" data-action="research-stop">Stop sharing new logs</button>` : '<button class="btn" data-action="research-start">I agree to share my logs for research</button>'}</div></div>
     <div class="card"><h3>Account</h3>
-      <div class="stack"><button class="btn" data-action="logout">Log out</button><button class="btn danger" data-action="delete-account">Delete my account and data</button></div></div>`;
+      <div class="stack"><button class="btn" data-action="logout">Log out</button><button class="btn danger" data-action="delete-account">Delete my account and data</button></div></div>
+    <div class="card"><h3>About</h3><p class="muted" style="margin:0"><a href="/privacy.html" target="_blank" rel="noopener">Privacy Policy</a> &nbsp;·&nbsp; <a href="/terms.html" target="_blank" rel="noopener">Terms of Service</a></p></div>`;
 }
 
 async function stopResearch() {
