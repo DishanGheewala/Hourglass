@@ -53,7 +53,7 @@ function doPost(e) {
           body: msg + '\n\n(Anonymous. Sent from the "' + (screen || '?') + '" screen at ' + new Date().toISOString() + ')'
         });
       } catch (mailErr) { // email not allowed yet or over the daily limit: keep it on the sheet instead
-        getSheet_(FEEDBACK, F_HEADERS).appendRow([new Date().toISOString(), safe_(type), safe_(msg), safe_(screen), 'email failed']);
+        getSheet_(FEEDBACK, F_HEADERS).appendRow([new Date().toISOString(), safe_(type), safe_(msg), safe_(screen), 'email failed: ' + String(mailErr).slice(0, 200)]);
       }
       return out_({ ok: true });
     }
