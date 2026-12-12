@@ -52,7 +52,10 @@ const daysSince = iso => daysBetween(iso, todayISO());
 // The check-in is done once per week, so it can't be repeated every day.
 const MON = iso => { let d = iso; while (new Date(d + 'T12:00:00').getDay() !== 1) d = addDays(d, -1); return d; };
 const weekEnd = iso => addDays(MON(iso), -1); // the Sunday that ended the last full Mon-Sun week before `iso`
-export function checkinDue() { const l = checkins().pop(); return !l || l.date < MON(todayISO()); }
+// The check-in can only be done on the Monday the weekly summary comes out. After that day it is view-only (it can still be deleted).
+const isMonday = () => new Date(todayISO() + 'T12:00:00').getDay() === 1;
+const doneThisWeek = () => { const l = checkins().pop(); return !!l && l.date >= MON(todayISO()); };
+export function checkinDue() { const l = checkins().pop(); return isMonday() && (!l || l.date < todayISO()); }
 
 export function logTopHTML(logs) {
   const { cur, best, loggedToday } = streaks(logs);
@@ -70,7 +73,7 @@ export function logTopHTML(logs) {
   if (checkinDue() && !dismissed('week')) {
     parts.push(`<div class="nudge"><div><b>Your weekly summary is ready</b><small>See how your week went and do a 30-second stress check-in.</small></div><button class="btn small" data-action="goto" data-t="week">Open</button><button class="icon-btn x" data-action="nudge-hide" data-k="week" aria-label="Hide">×</button></div>`);
   } else {
-    parts.push(`<div class="nudge quiet"><div><b>Weekly summary</b><small>${checkinDue() ? 'Ready to open.' : 'Your check-in is done for this week.'}</small></div><button class="btn small" data-action="goto" data-t="week">Open</button></div>`);
+    parts.push(`<div class="nudge quiet"><div><b>Weekly summary</b><small>${checkinDue() ? 'Ready to open.' : doneThisWeek() ? 'Your check-in is done for this week.' : 'See last week. The check-in opens on Monday.'}</small></div><button class="btn small" data-action="goto" data-t="week">Open</button></div>`);
   }
   if (!loggedToday && new Date().getHours() >= 17 && !dismissed('log')) {
     parts.push(`<div class="nudge"><div><b>You haven't logged today</b><small>${cur > 0 ? `A quick log keeps your ${cur}-day streak alive.` : 'It only takes a minute.'}</small></div><button class="icon-btn x" data-action="nudge-hide" data-k="log" aria-label="Hide">×</button></div>`);
@@ -195,14 +198,16 @@ function resultCard(c) {
 let redoing = false;
 export function renderWeek() {
   const { $, state } = C, p = state.profile, list = checkins(), last = list[list.length - 1];
-  const done = !checkinDue(), canRedo = done && last && last.date === todayISO();
-  const showForm = !done || redoing;
+  const done = doneThisWeek(), canRedo = done && last.date === todayISO();
+  if (!canRedo) redoing = false;
+  const showForm = checkinDue() || redoing;
   $('#tab-week').innerHTML = `
     <p style="margin:6px 0"><button class="btn small" data-action="goto" data-t="log">${C.ic('left', 'sm')} Back</button></p>
-    <div class="pagehead" data-cat="rating"><span class="ico">${C.ic('chart')}</span><div><h2>Weekly summary</h2><p>Last week, Monday to Sunday, plus a 30-second stress check-in. New every Monday.</p></div></div>
+    <div class="pagehead" data-cat="rating"><span class="ico">${C.ic('chart')}</span><div><h2>Weekly summary</h2><p>Last week, Monday to Sunday, plus a 30-second stress check-in on Mondays. New every Monday.</p></div></div>
     <div id="ck-summary">${summaryHTML(state.logs)}</div>
     ${done ? resultCard(last) : ''}
-    ${done && !showForm ? `<div class="card"><p style="margin:0">${C.ic('check', 'sm')} <b>Check-in done for this week.</b> The next one opens on Monday.${canRedo ? ' <button type="button" class="btn small" data-action="ck-redo" style="margin-left:6px">Fix my answers</button>' : ''}</p></div>` : ''}
+    ${done && !showForm ? `<div class="card"><p style="margin:0">${C.ic('check', 'sm')} <b>Check-in done for this week.</b> The next one opens on Monday.${canRedo ? ' <button type="button" class="btn small" data-action="ck-redo" style="margin-left:6px">Fix my answers</button>' : ' It was saved on ' + esc(fmtDate(last.date)) + ' and can no longer be changed, but you can delete it below.'}</p></div>` : ''}
+    ${!done && !showForm ? `<div class="card"><p style="margin:0">${C.ic('clock', 'sm')} <b>The weekly check-in opens on Monday.</b> It can only be done on the day your summary comes out.</p></div>` : ''}
     ${showForm ? `<form data-form="checkin" class="card" id="ck-form"><div style="display:flex;align-items:center;justify-content:space-between;gap:10px"><h3>${redoing ? "Fix today's check-in" : 'Stress check-in'}</h3>${redoing ? `<button type="button" class="btn small" data-action="ck-redo-cancel">${C.ic('left', 'sm')} Back</button>` : ''}</div>
       <p class="muted">In the last week, how often have you…</p>
       ${PSS.map((q, i) => `<div class="qrow"><p class="qtext">${i + 1}. …${esc(q.q)}?</p><input type="hidden" name="q${i}" value="">
@@ -396,6 +401,7 @@ export const careActions = {
 export const careForms = {
   checkin: async f => {
     const a = [0, 1, 2, 3].map(i => f['q' + i].value), mood = f.mood.value;
+    if (!checkinDue() && !redoing) return C.toast('The check-in can only be done on Monday.');
     if (a.some(v => v === '') || mood === '') return C.toast('Please answer all 5 questions.');
     const answers = a.map(Number), c = { date: todayISO(), a: answers, score: pssScore(answers), mood: +mood };
     const list = [...checkins().filter(x => x.date !== c.date), c].sort((x, y) => x.date.localeCompare(y.date)).slice(-104);
