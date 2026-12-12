@@ -26,7 +26,7 @@ const P_HEADERS = ['Participant code', 'Consented at', 'Last seen'];
 const CHECKINS = 'Check-ins';
 const C_HEADERS = ['Participant code', 'Date', 'Q1 unable to control (0-4)', 'Q2 confident handling problems (0-4)', 'Q3 things going my way (0-4)', 'Q4 difficulties piling up (0-4)', 'PSS-4 score (0-16; Q2 and Q3 reversed)', 'Mood (1-5)', 'Last updated'];
 const FEEDBACK = 'Feedback';
-const F_HEADERS = ['Received', 'Type', 'Message', 'Screen', 'Note'];
+const F_HEADERS = ['Received', 'Type', 'Message', 'Screen', 'Note', 'Subject'];
 const LABELS = { sleep: 'Sleep', work: 'Study/Work', free: 'Free time' };
 
 function doGet() {
@@ -46,17 +46,18 @@ function doPost(e) {
       if (msg.length < 3) return out_({ ok: false, error: 'empty' });
       const type = String(d.type || 'Other').replace(/[^A-Za-z ]/g, '').slice(0, 20) || 'Other';
       const screen = String(d.screen || '').replace(/[^a-z]/g, '').slice(0, 30);
+      const subject = String(d.subject || '').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 80);
       let note = 'emailed';
       try {
         MailApp.sendEmail({
           to: Session.getEffectiveUser().getEmail(), // you: the account that owns this script
-          subject: 'Hourglass feedback: ' + type,
-          body: msg + '\n\n(Anonymous. Sent from the "' + (screen || '?') + '" screen at ' + new Date().toISOString() + ')'
+          subject: 'Hourglass feedback: ' + (subject || type),
+          body: (subject ? 'Subject: ' + subject + '\n\n' : '') + msg + '\n\n(Anonymous. Type: ' + type + '. Sent from the "' + (screen || '?') + '" screen at ' + new Date().toISOString() + ')'
         });
       } catch (mailErr) { // email not allowed yet or over the daily limit: the sheet still has it
         note = 'email failed: ' + String(mailErr).slice(0, 200);
       }
-      getSheet_(FEEDBACK, F_HEADERS).appendRow([new Date().toISOString(), safe_(type), safe_(msg), safe_(screen), note]);
+      getSheet_(FEEDBACK, F_HEADERS).appendRow([new Date().toISOString(), safe_(type), safe_(msg), safe_(screen), note, safe_(subject)]);
       return out_({ ok: true });
     }
     if (!/^P-[A-Z0-9]{8}$/.test(String(d.code || ''))) return out_({ ok: false, error: 'bad code' });

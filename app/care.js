@@ -255,6 +255,8 @@ function openFeedback() {
     <p class="muted">Tell me what's confusing, broken or missing. It goes to the student who made Hourglass, and it is anonymous. Please don't include passwords or personal details.</p>
     <form data-form="feedback"><input type="hidden" name="type" value="Idea">
       <div class="dayq" role="group" aria-label="Type of feedback">${['Idea', 'Bug', 'Other'].map((t, i) => `<button type="button" class="chip ${i === 0 ? 'on' : ''}" data-action="fb-type" data-v="${t}">${t === 'Bug' ? 'Something broke' : t}</button>`).join('')}</div>
+      <label for="fb-subj" style="margin-top:12px">Subject</label>
+      <input id="fb-subj" name="subject" maxlength="80" placeholder="A few words, like &quot;Calendar is confusing&quot;" autocomplete="off" style="width:100%;padding:12px;border-radius:14px;border:1.5px solid var(--line);background:var(--card)">
       <label for="fb-msg" style="margin-top:12px">Your message</label>
       <textarea id="fb-msg" name="message" rows="5" maxlength="1000" required style="width:100%;padding:12px;border-radius:14px;border:1.5px solid var(--line);background:var(--card)"></textarea>
       <div class="stack"><button class="primary">${C.ic('send')} Send</button><button type="button" class="btn" data-action="close-modal">Cancel</button></div></form>`);
@@ -340,7 +342,7 @@ export const careForms = {
     if (!C.researchReady()) return C.toast("Feedback isn't connected yet.");
     const btn = f.querySelector('.primary'); btn.disabled = true;
     try {
-      const j = await C.post({ action: 'feedback', type: f.type.value || 'Other', message: message.slice(0, 1000), screen: C.state.tab, ts: new Date().toISOString() });
+      const j = await C.post({ action: 'feedback', type: f.type.value || 'Other', subject: f.subject.value.trim().slice(0, 80), message: message.slice(0, 1000), screen: C.state.tab, ts: new Date().toISOString() });
       if (j && j.ok) { C.closeModal(); C.toast('Thank you! Your feedback was sent.'); }
       else C.toast(j ? "Couldn't send that. Please try again later." : "Couldn't send. Check your connection and try again.");
     } finally { btn.disabled = false; }

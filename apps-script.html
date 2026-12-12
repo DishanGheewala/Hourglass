@@ -35,7 +35,7 @@ const P_HEADERS = [&#x27;Participant code&#x27;, &#x27;Consented at&#x27;, &#x27
 const CHECKINS = &#x27;Check-ins&#x27;;
 const C_HEADERS = [&#x27;Participant code&#x27;, &#x27;Date&#x27;, &#x27;Q1 unable to control (0-4)&#x27;, &#x27;Q2 confident handling problems (0-4)&#x27;, &#x27;Q3 things going my way (0-4)&#x27;, &#x27;Q4 difficulties piling up (0-4)&#x27;, &#x27;PSS-4 score (0-16; Q2 and Q3 reversed)&#x27;, &#x27;Mood (1-5)&#x27;, &#x27;Last updated&#x27;];
 const FEEDBACK = &#x27;Feedback&#x27;;
-const F_HEADERS = [&#x27;Received&#x27;, &#x27;Type&#x27;, &#x27;Message&#x27;, &#x27;Screen&#x27;, &#x27;Note&#x27;];
+const F_HEADERS = [&#x27;Received&#x27;, &#x27;Type&#x27;, &#x27;Message&#x27;, &#x27;Screen&#x27;, &#x27;Note&#x27;, &#x27;Subject&#x27;];
 const LABELS = { sleep: &#x27;Sleep&#x27;, work: &#x27;Study/Work&#x27;, free: &#x27;Free time&#x27; };
 
 function doGet() {
@@ -55,17 +55,18 @@ function doPost(e) {
       if (msg.length &lt; 3) return out_({ ok: false, error: &#x27;empty&#x27; });
       const type = String(d.type || &#x27;Other&#x27;).replace(/[^A-Za-z ]/g, &#x27;&#x27;).slice(0, 20) || &#x27;Other&#x27;;
       const screen = String(d.screen || &#x27;&#x27;).replace(/[^a-z]/g, &#x27;&#x27;).slice(0, 30);
+      const subject = String(d.subject || &#x27;&#x27;).replace(/[\u0000-\u001f\u007f]+/g, &#x27; &#x27;).trim().slice(0, 80);
       let note = &#x27;emailed&#x27;;
       try {
         MailApp.sendEmail({
           to: Session.getEffectiveUser().getEmail(), // you: the account that owns this script
-          subject: &#x27;Hourglass feedback: &#x27; + type,
-          body: msg + &#x27;\n\n(Anonymous. Sent from the &quot;&#x27; + (screen || &#x27;?&#x27;) + &#x27;&quot; screen at &#x27; + new Date().toISOString() + &#x27;)&#x27;
+          subject: &#x27;Hourglass feedback: &#x27; + (subject || type),
+          body: (subject ? &#x27;Subject: &#x27; + subject + &#x27;\n\n&#x27; : &#x27;&#x27;) + msg + &#x27;\n\n(Anonymous. Type: &#x27; + type + &#x27;. Sent from the &quot;&#x27; + (screen || &#x27;?&#x27;) + &#x27;&quot; screen at &#x27; + new Date().toISOString() + &#x27;)&#x27;
         });
       } catch (mailErr) { // email not allowed yet or over the daily limit: the sheet still has it
         note = &#x27;email failed: &#x27; + String(mailErr).slice(0, 200);
       }
-      getSheet_(FEEDBACK, F_HEADERS).appendRow([new Date().toISOString(), safe_(type), safe_(msg), safe_(screen), note]);
+      getSheet_(FEEDBACK, F_HEADERS).appendRow([new Date().toISOString(), safe_(type), safe_(msg), safe_(screen), note, safe_(subject)]);
       return out_({ ok: true });
     }
     if (!/^P-[A-Z0-9]{8}$/.test(String(d.code || &#x27;&#x27;))) return out_({ ok: false, error: &#x27;bad code&#x27; });
