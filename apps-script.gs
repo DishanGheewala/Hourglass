@@ -8,8 +8,8 @@
  *    log in the app, the row is only marked "Deleted in app", so collected data is kept.
  * 2. Records each consenting participant on the "Participants" tab.
  *    Optional stress check-ins (only from students who ticked the extra box) go to the "Check-ins" tab,
- *    and anonymous feedback from the app's feedback button is emailed to the Google account that owns
- *    this script (if the email can't be sent it is saved on the "Feedback" tab instead, so nothing is lost).
+ *    and anonymous feedback from the app's feedback button is saved on the "Feedback" tab AND emailed to the
+ *    Google account that owns this script (the Note column says whether the email was sent).
  * 3. Optional: every minute, asks the Vercel app to send any reminder alerts that are due
  *    (run setupReminderTimer once; see SETUP.md, step 5).
  */
@@ -46,15 +46,17 @@ function doPost(e) {
       if (msg.length < 3) return out_({ ok: false, error: 'empty' });
       const type = String(d.type || 'Other').replace(/[^A-Za-z ]/g, '').slice(0, 20) || 'Other';
       const screen = String(d.screen || '').replace(/[^a-z]/g, '').slice(0, 30);
+      let note = 'emailed';
       try {
         MailApp.sendEmail({
           to: Session.getEffectiveUser().getEmail(), // you: the account that owns this script
           subject: 'Hourglass feedback: ' + type,
           body: msg + '\n\n(Anonymous. Sent from the "' + (screen || '?') + '" screen at ' + new Date().toISOString() + ')'
         });
-      } catch (mailErr) { // email not allowed yet or over the daily limit: keep it on the sheet instead
-        getSheet_(FEEDBACK, F_HEADERS).appendRow([new Date().toISOString(), safe_(type), safe_(msg), safe_(screen), 'email failed: ' + String(mailErr).slice(0, 200)]);
+      } catch (mailErr) { // email not allowed yet or over the daily limit: the sheet still has it
+        note = 'email failed: ' + String(mailErr).slice(0, 200);
       }
+      getSheet_(FEEDBACK, F_HEADERS).appendRow([new Date().toISOString(), safe_(type), safe_(msg), safe_(screen), note]);
       return out_({ ok: true });
     }
     if (!/^P-[A-Z0-9]{8}$/.test(String(d.code || ''))) return out_({ ok: false, error: 'bad code' });
