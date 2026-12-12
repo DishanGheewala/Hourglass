@@ -209,6 +209,14 @@ export async function syncCheckins() {
 }
 
 // ---------- the Get help tab ----------
+// Nothing here calls or texts by itself: each button first asks "are you sure?", and only the second tap opens the phone or messages app.
+const HELP = [
+  { title: 'Call 988', small: 'Suicide &amp; Crisis Lifeline. You can also text 988 or chat at 988lifeline.org', href: 'tel:988', ask: 'Call 988?', note: 'This will start a phone call to the 988 Suicide &amp; Crisis Lifeline. A trained counselor answers, free and private.', go: 'Yes, call 988' },
+  { title: 'Text 988', small: 'Same lifeline, by text message', href: 'sms:988', ask: 'Text 988?', note: 'This will open your messages app with a new message to 988. Type what you want to say and press send.', go: 'Yes, open messages' },
+  { title: 'Text HOME to 741741', small: 'Crisis Text Line. Chat with a trained counselor', href: 'sms:741741', ask: 'Text the Crisis Text Line?', note: 'This will open your messages app with a new message to 741741. Type HOME and press send to start chatting with a counselor.', go: 'Yes, open messages' },
+  { title: 'Text START to 678678', small: 'The Trevor Project, for LGBTQ+ young people. Or call 1-866-488-7386', href: 'sms:678678', ask: 'Text The Trevor Project?', note: 'This will open your messages app with a new message to 678678. Type START and press send to start chatting with a counselor.', go: 'Yes, open messages' },
+  { title: 'Call 911', small: 'If you or someone else is in immediate danger', href: 'tel:911', ask: 'Call 911?', note: 'This will start a call to emergency services. Only call if you or someone else is in immediate danger.', go: 'Yes, call 911', danger: true }
+];
 export function renderHelp() {
   const ic = C.ic;
   C.$('#tab-help').innerHTML = `
@@ -216,12 +224,9 @@ export function renderHelp() {
     <div class="card helpnow"><h3>Talk to someone now (US)</h3>
       <p class="muted">Free, private and open 24/7. You do not need to be in a "big" crisis to reach out.</p>
       <div class="stack">
-        <a class="btn helpbtn" href="tel:988"><b>Call 988</b><small>Suicide &amp; Crisis Lifeline. You can also text 988 or chat at 988lifeline.org</small></a>
-        <a class="btn helpbtn" href="sms:988"><b>Text 988</b><small>Same lifeline, by text message</small></a>
-        <a class="btn helpbtn" href="sms:741741"><b>Text HOME to 741741</b><small>Crisis Text Line. Chat with a trained counselor</small></a>
-        <a class="btn helpbtn" href="sms:678678"><b>Text START to 678678</b><small>The Trevor Project, for LGBTQ+ young people. Or call 1-866-488-7386</small></a>
-        <a class="btn helpbtn danger" href="tel:911"><b>Call 911</b><small>If you or someone else is in immediate danger</small></a>
+        ${HELP.map((h, i) => `<button type="button" class="btn helpbtn ${h.danger ? 'danger' : ''}" data-action="help-ask" data-i="${i}"><b>${esc(h.title)}</b><small>${h.small}</small></button>`).join('')}
       </div>
+      <p class="muted" style="margin-top:10px">Tapping one asks you to confirm first, so nothing is called or texted by accident.</p>
       <p class="muted" style="margin-top:10px">Outside the US? Find a helpline in your country at findahelpline.com.</p></div>
     <div class="card"><h3>Talk to a trusted adult</h3>
       <p>A parent, school counselor, teacher, coach or doctor can help, and many people feel better after saying it out loud. If you're not sure how to start, you could say:</p>
@@ -311,6 +316,11 @@ export const careActions = {
   'consent-update-no': async () => { C.closeModal(); await C.stopResearch(); },
   'nudge-hide': b => { try { localStorage.setItem(dismissKey(b.dataset.k), '1'); } catch {} C.refreshLog(); },
   'nudge-off': async () => { await C.patchProfile({ nudge: { ...(C.state.profile.nudge || {}), on: false } }); C.toast('Nudge turned off.'); C.afterNudge(); },
+  'help-ask': b => {
+    const h = HELP[+b.dataset.i]; if (!h) return;
+    C.openModal(`<h2>${esc(h.ask)}</h2><p>${h.note}</p>
+      <div class="stack"><a class="primary helpgo ${h.danger ? 'danger' : ''}" href="${h.href}" data-action="close-modal">${esc(h.go)}</a><button type="button" class="btn" data-action="close-modal">No, go back</button></div>`);
+  },
   feedback: () => openFeedback(),
   'fb-type': b => { const f = b.closest('form'); f.type.value = b.dataset.v; b.parentElement.querySelectorAll('.chip').forEach(x => x.classList.toggle('on', x === b)); },
   'tour-open': () => openTour(),
