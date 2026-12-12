@@ -212,6 +212,8 @@ export function renderWeek() {
       <button class="primary">${C.ic('check')} Save check-in</button>
       <p class="muted" style="margin-top:10px">This is a quick self-check, not a medical test or a diagnosis. Based on the 4-question Perceived Stress Scale.</p></form>` : ''}
     ${list.length ? `<div class="card chartwrap"><h3>Your stress over time</h3><p class="muted">Lower is calmer. Scores run from 0 to 16.</p>${barsSVG(list)}</div>` : ''}
+    ${list.length ? `<div class="card"><h3>Your check-ins</h3><p class="muted">Deleting one removes it from this app only. Anything already sent to the research study stays there.</p>
+      ${[...list].reverse().map(c => `<div class="ckrow" style="display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line,#e5e5e5)"><div style="flex:1;min-width:0"><b>${esc(fmtDate(c.date))}</b><br><small class="muted">${c.score}/16 · ${esc(band(c.score).label)}</small></div><button type="button" class="btn small" data-action="ck-del" data-d="${esc(c.date)}" aria-label="Delete check-in from ${esc(fmtDate(c.date))}">Delete</button></div>`).join('')}</div>` : ''}
     ${sharing(p)
       ? `<div class="card"><p style="margin:0">${C.ic('lock', 'sm')} <b>Shared for research.</b> Your check-ins go to the study with your logs, under your random study code (never your name). To stop, open Settings → Research sharing → <b>Stop sharing</b>.</p></div>`
       : '<div class="card"><p class="muted" style="margin:0">Your check-ins stay private. If you would like to add your logs and check-ins to the research study, you can turn on research sharing in Settings.</p></div>'}`;
@@ -365,6 +367,17 @@ export const careActions = {
   'weekly-off': async () => { await C.patchProfile({ weekly: { ...(C.state.profile.weekly || {}), on: false } }); C.toast('Monday alert turned off.'); C.afterNudge(); },
   'ck-redo': () => { redoing = true; renderWeek(); },
   'ck-redo-cancel': () => { redoing = false; renderWeek(); window.scrollTo({ top: 0 }); }, // hides the questions again, keeping the saved answers
+  'ck-del': b => {
+    const d = b.dataset.d, c = checkins().find(x => x.date === d); if (!c) return;
+    C.openModal(`<h2>Delete this check-in?</h2><p>${esc(fmtDate(d))} · ${c.score}/16. It will be removed from your app. It will <b>not</b> be removed from the research study if it was already shared.</p>
+      <div class="stack"><button type="button" class="primary helpgo danger" data-action="ck-del-yes" data-d="${esc(d)}">Yes, delete it</button><button type="button" class="btn" data-action="close-modal">No, keep it</button></div>`);
+  },
+  'ck-del-yes': async b => {
+    const d = b.dataset.d; C.closeModal(); redoing = false;
+    await C.patchProfile({ checkins: checkins().filter(x => x.date !== d) });
+    C.afterNudge(); renderWeek(); C.refreshLog && C.refreshLog();
+    C.toast('Check-in deleted.');
+  },
   'week-open': () => { C.closeModal(); C.setTab('week'); },
   'nudge-hide': b => { try { localStorage.setItem(dismissKey(b.dataset.k), '1'); } catch {} C.refreshLog(); },
   'nudge-off': async () => { await C.patchProfile({ nudge: { ...(C.state.profile.nudge || {}), on: false } }); C.toast('Nudge turned off.'); C.afterNudge(); },
