@@ -3,7 +3,7 @@
 import { doc, getDoc, setDoc, deleteDoc, collection, getDocs, query, orderBy, limit, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 import * as G from './google.js';
 import * as Local from './local-ai.js';
-import { esc, todayISO, addDays, fmtDate, fmtHM, fmtTime12, nextOcc, REPEATS, normRepeat } from './util.js';
+import { esc, todayISO, addDays, fmtDate, fmtHM, fmtTime12, nextOcc, REPEATS, normRepeat, tidyEmail } from './util.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const MAX_STEPS = 25;
@@ -337,14 +337,8 @@ function contextText() {
 const needs = svc => { if (!D.state.profile?.linked?.[svc]) throw new Error(`${{ gmail: 'Gmail', drive: 'Google Drive', calendar: 'Google Calendar' }[svc]} is not linked. The student can link it in Settings.`); };
 const validDate = d => { if (!/^\d{4}-\d{2}-\d{2}$/.test(d || '')) throw new Error('Date must be YYYY-MM-DD.'); return d; };
 
-// Makes sure every email has a greeting and a closing with the student's name, whichever AI wrote it.
-function polishEmail(body) {
-  let b = String(body || '').trim();
-  const name = (D.state.profile?.displayName || '').trim();
-  if (!/^(dear|hi|hello|hey|good (morning|afternoon|evening))\b/i.test(b)) b = 'Hello,\n\n' + b;
-  if (!/(best regards|kind regards|regards|sincerely|best wishes|thank you|thanks|cheers)[,.!]?\s*[\s\S]{0,60}$/i.test(b.slice(-160))) b += '\n\nBest regards,' + (name ? '\n' + name : '');
-  return b;
-}
+// Every email gets a greeting and exactly one closing with the student's name, whichever AI wrote it.
+function polishEmail(body) { return tidyEmail(body, D.state.profile?.displayName); }
 
 // Accepts "20:30", "8:30 PM", "8pm" ... and returns "HH:MM" (or null).
 export function normTime(t) {

@@ -86,7 +86,7 @@ To take an action, reply with ONLY the tool call(s), in exactly this format, and
 {"name": "tool_name", "arguments": {"argument": "value"}}
 </tool_call>
 Dates are YYYY-MM-DD; work out words like "tomorrow" from today's date in the context. After a tool result arrives, tell the student what happened in plain words.
-Emails: write a complete polished email: clear subject, greeting ("Dear Ms. Lee,"), short organized body with correct grammar and spelling, closing "Best regards," and the student's name. Use draft_email; the student reviews and presses Send.`;
+Emails: write a complete polished email: clear subject, greeting ("Dear Ms. Lee,"), short organized body with correct grammar and spelling, exactly one closing "Best regards," and the student's name (never two sign-offs). Use draft_email; the student reviews and presses Send.`;
 
 // ---------- building the prompt for a small model ----------
 const clip = (s, n) => (String(s).length > n ? String(s).slice(0, n) + '\n…(shortened)' : String(s));

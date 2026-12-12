@@ -408,8 +408,8 @@ function renderLogForm() {
       <input id="f-date" type="date" name="date" value="${esc(date)}" max="${todayISO()}" required>
       <div class="dayq"><button type="button" class="chip" data-action="day" data-d="0">Today</button><button type="button" class="chip" data-action="day" data-d="-1">Yesterday</button></div>
       <div class="row big" style="margin-top:6px">
-        <div><label for="f-h">Hours</label><input id="f-h" name="h" type="number" min="0" max="24" step="1" inputmode="numeric" placeholder="0" required></div>
-        <div><label for="f-m">Minutes</label><input id="f-m" name="m" type="number" min="0" max="59" step="1" inputmode="numeric" value="0"></div>
+        <div><label for="f-h">Hours</label><input id="f-h" name="h" type="number" min="0" max="24" step="1" inputmode="numeric" placeholder="0"></div>
+        <div><label for="f-m">Minutes</label><input id="f-m" name="m" type="number" min="0" max="59" step="1" inputmode="numeric" placeholder="0"></div>
       </div>
       ${c.ratingQ ? `<label>${esc(c.ratingQ)} <span class="muted">(optional)</span></label>
         <input type="hidden" name="rating" value="">
@@ -921,13 +921,14 @@ const forms = {
   auth: doAuth,
   log: async f => {
     const date = f.date.value;
+    if (f.h.value === '' && f.m.value === '') return toast('Type the hours and/or minutes first.');
     const hours = Math.round(((+f.h.value || 0) + (+f.m.value || 0) / 60) * 100) / 100;
     if (!date || date > todayISO()) return toast('Pick a date that is today or earlier.');
     if (hours < 0 || hours > 24) return toast('Time must be between 0 and 24 hours.');
     const rating = f.rating && f.rating.value ? +f.rating.value : null;
     await saveLog(state.cat, date, hours, rating);
     toast('Saved ✓');
-    f.h.value = ''; f.m.value = '0'; setRating(f, 0);
+    f.h.value = ''; f.m.value = ''; setRating(f, 0);
     prefillLog();
   },
   deadline: async f => {

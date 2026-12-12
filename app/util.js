@@ -80,3 +80,34 @@ export function windowStats(points, days, today) {
     avgRating: avg(w.filter(p => p.rating != null).map(p => p.rating))
   };
 }
+
+// Makes an email end with exactly ONE closing ("Best regards," + the student's name), whatever the AI wrote.
+// Handles "Thank you,\nSincerely,\nName", a closing the AI wrote plus a second one, and a missing closing.
+const CLOSE = /^(?:(?:with )?(?:best|kind|warm|warmest|sincere|many|heartfelt|fond)?\s?(?:regards|wishes|thanks|appreciation)|sincerely(?: yours)?|yours (?:sincerely|truly|faithfully)|respectfully(?: yours)?|best|thanks(?: again| so much| in advance)?|thank you(?: so much| again| very much| in advance)?|cheers|take care|all the best|warmly|gratefully|cordially|talk soon|see you (?:soon|then))\W*$/i;
+const shortLine = l => l.length > 0 && l.length <= 40 && !/[.!?]$/.test(l);
+export function tidyEmail(body, name = '') {
+  let b = String(body || '').trim();
+  name = String(name || '').trim();
+  if (!/^(dear|hi|hello|hey|good (morning|afternoon|evening))\b/i.test(b)) b = 'Hello,\n\n' + b;
+  const lines = b.split('\n').map(l => l.replace(/\s+$/, ''));
+  // the LAST closing line that is followed only by a short signature (at most 2 short lines)
+  let L = -1;
+  for (let i = lines.length - 1; i >= Math.max(0, lines.length - 8); i--) {
+    if (!CLOSE.test(lines[i].trim())) continue;
+    const after = lines.slice(i + 1).map(l => l.trim()).filter(Boolean);
+    if (after.length <= 2 && after.every(shortLine)) { L = i; break; }
+  }
+  if (L < 0) return b + '\n\nBest regards,' + (name ? '\n' + name : '');
+  const sig = lines.slice(L + 1).map(l => l.trim()).filter(Boolean);
+  // drop earlier closings stacked right above it (and the name lines under them)
+  let cut = L;
+  for (let i = L - 1; i >= 0; i--) {
+    const t = lines[i].trim();
+    if (!t) continue;
+    if (CLOSE.test(t) || (shortLine(t) && i > 0 && lines.slice(0, i).reverse().find(x => x.trim()) && CLOSE.test(lines.slice(0, i).reverse().find(x => x.trim()).trim()))) { cut = i; continue; }
+    break;
+  }
+  const head = lines.slice(0, cut).join('\n').trimEnd();
+  const who = name || sig.join(' ');
+  return head + '\n\n' + lines[L].trim() + (who ? '\n' + who : '');
+}
