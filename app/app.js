@@ -749,7 +749,11 @@ function renderSettings() {
       <details><summary>How to add it by hand</summary><p class="muted">On iPhone: Settings → Apps → Calendar → Calendar Accounts → Add Account → Other → Add Subscribed Calendar, then paste the link. Keep the link private: anyone with it can see your deadlines.</p></details></div>
     <div class="card"><h3>${ic('ai')} What the assistant remembers</h3>
       ${notes.length ? notes.map((n, i) => `<div class="logrow"><span>${esc(n)}</span><button class="btn small" data-action="note-del" data-i="${i}">Forget</button></div>`).join('') : '<p class="muted">Nothing yet. It saves short notes as it learns how you work.</p>'}
-      <button class="btn" data-action="ai-new" style="margin-top:12px">Start a new chat</button></div>
+      <details style="margin-top:12px"><summary class="btn" style="display:inline-block;list-style:none;cursor:pointer">${ic('plus', 'sm')} New</summary>
+        <form data-form="note" autocomplete="off" style="margin-top:10px">
+          <label for="n-role">Role</label><input id="n-role" name="role" maxlength="40" placeholder="e.g. Teacher, Coach, Mom" required>
+          <label for="n-name">Name</label><input id="n-name" name="name" maxlength="60" placeholder="e.g. Mr. Smith" required>
+          <button class="primary">Save for the assistant</button></form></details></div>
 
     ${Care.settingsHTML().help}
 
@@ -934,6 +938,12 @@ document.addEventListener('click', async e => {
 
 // ---------- forms ----------
 const forms = {
+  note: async f => {
+    const role = f.role.value.trim(), name = f.name.value.trim();
+    if (!role || !name) return toast('Type both a role and a name.');
+    if (!(await AI.addNote(`${role}: ${name}`))) return toast('The assistant already remembers that.');
+    toast('Saved ✓'); renderSettings();
+  },
   auth: doAuth,
   log: async f => {
     const date = f.date.value;

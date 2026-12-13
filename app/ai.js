@@ -163,6 +163,7 @@ async function deleteChat(id) {
   renderSide();
 }
 export const getNotes = () => notes;
+export async function addNote(text) { text = String(text).trim().slice(0, 120); if (!text || notes.includes(text)) return false; notes.push(text); if (notes.length > 80) notes.shift(); await saveNotes(); return true; }
 export async function removeNote(i) { notes.splice(i, 1); await saveNotes(); }
 
 // ---------- chat list ----------
