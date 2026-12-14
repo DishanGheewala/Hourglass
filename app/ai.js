@@ -402,7 +402,7 @@ const TOOLS = {
     // Never wipe the student's alerts because the times could not be read.
     if (asked.length && !clean.length) throw new Error('I could not read those times. Use a time like 20:30 or 8:30 PM.');
     await D.setAlerts(clean);
-    show({ kind: 'status', text: `Reminders set: ${clean.map(a => fmtTime12(a.time)).join(', ') || 'none'}.` });
+    show({ kind: 'status', text: `Reminders set: ${clean.map(a => fmtTime12(a.time) + (a.label ? ` (${a.label})` : '')).join(', ') || 'none'}.` });
     return { saved: clean, push_enabled_on_this_device: D.pushEnabled() };
   },
   async remember({ note }) {

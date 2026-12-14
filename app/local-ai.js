@@ -50,7 +50,7 @@ const T = {
   add_deadline: ['Add a deadline to the calendar.', { title: S('What is due'), date: DATE, time: S('Optional HH:MM, 24-hour') }, ['title', 'date']],
   list_deadlines: ['List deadlines with their ids.', {}, []],
   delete_deadline: ['Delete a deadline by id.', { id: S('id from list_deadlines') }, ['id']],
-  set_reminders: ['Replace the daily reminder alerts with this full list.', { alerts: { type: 'array', items: { type: 'object', properties: { time: S('HH:MM, 24-hour'), label: S('Message') }, required: ['time'] } } }, ['alerts']],
+  set_reminders: ['Replace the daily reminder alerts with this full list. To add one, include all the existing alerts plus the new one. Several alerts can share the same time with different messages; keep all of them.', { alerts: { type: 'array', items: { type: 'object', properties: { time: S('HH:MM, 24-hour'), label: S('Message') }, required: ['time'] } } }, ['alerts']],
   add_todo: ['Add a task to the to-do list.', { text: S('The task'), due: S('Optional YYYY-MM-DD'), priority: { type: 'string', enum: ['normal', 'high'] } }, ['text']],
   complete_todo: ['Check off a to-do item (by id or text).', { task: S('Task id or text') }, ['task']],
   add_schedule_block: ['Add a weekly schedule block.', { title: S('Name'), days: { type: 'array', items: { type: 'string' } }, start: S('HH:MM, 24-hour'), end: S('HH:MM, 24-hour') }, ['title', 'days', 'start', 'end']],

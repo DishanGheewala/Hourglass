@@ -116,7 +116,7 @@ const TOOLS = [
   },
   {
     name: 'set_reminders',
-    description: 'Replace the student\'s daily reminder alerts (push notifications). Pass the full list you want to keep.',
+    description: 'Replace the student\'s daily reminder alerts (push notifications) with the full list you pass. To ADD one, send every existing alert (see "Reminder alerts" in the context) plus the new one, or the old ones are lost. Several alerts can share the same time if their messages differ; never merge or drop them. For a one-off event reminder use add_deadline instead.',
     input_schema: {
       type: 'object',
       properties: { alerts: { type: 'array', items: { type: 'object', properties: { time: str('24-hour HH:MM'), label: str('Message shown in the notification') }, required: ['time'] } } },

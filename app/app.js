@@ -584,7 +584,8 @@ async function loadAlerts() {
   try { await patchProfile({ alerts: state.alerts, tz: tzName() }); } catch (e) { console.warn('alerts', e); }
 }
 async function saveAlerts(alerts) {
-  const clean = [...new Map(alerts.filter(a => /^\d{2}:\d{2}$/.test(a.time)).map(a => [a.time, a])).values()].sort((a, b) => a.time.localeCompare(b.time));
+  // Several alerts may share a time (different messages); only exact duplicates (same time and same message) are merged.
+  const clean = [...new Map(alerts.filter(a => /^\d{2}:\d{2}$/.test(a.time)).map(a => [a.time + '|' + (a.label || ''), a])).values()].sort((a, b) => a.time.localeCompare(b.time));
   await patchProfile({ alerts: clean, tz: tzName() });
   state.alerts = clean;
   if (state.tab === 'settings') renderSettings();

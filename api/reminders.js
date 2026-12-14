@@ -39,11 +39,12 @@ export default async function handler(req, res) {
       withDevices++;
       const now = localNow(d.tz || 'UTC');
       const done = { ...(d.sent || {}) };
+      const akey = a => a.time + (a.label ? '|' + a.label : ''); // alerts at the same time are separate if their messages differ
       const due = (Array.isArray(d.alerts) ? d.alerts : []).filter(a => {
         const m = toMin(a.time);
-        return Number.isFinite(m) && now.minutes >= m && now.minutes - m < WINDOW_MIN && done[a.time] !== now.date;
+        return Number.isFinite(m) && now.minutes >= m && now.minutes - m < WINDOW_MIN && done[akey(a)] !== now.date;
       });
-      if (req.query.debug) detail.push({ user: u.id.slice(0, 6), tz: d.tz || 'UTC(default)', localNow: `${now.date} ${String(Math.floor(now.minutes / 60)).padStart(2, '0')}:${String(now.minutes % 60).padStart(2, '0')}`, devices: subs.length, alerts: (d.alerts || []).map(a => `${a.time}${done[a.time] === now.date ? ' (already sent today)' : ''}`), due: due.map(a => a.time) });
+      if (req.query.debug) detail.push({ user: u.id.slice(0, 6), tz: d.tz || 'UTC(default)', localNow: `${now.date} ${String(Math.floor(now.minutes / 60)).padStart(2, '0')}:${String(now.minutes % 60).padStart(2, '0')}`, devices: subs.length, alerts: (d.alerts || []).map(a => `${a.time}${done[akey(a)] === now.date ? ' (already sent today)' : ''}`), due: due.map(a => a.time) });
       // reminders for events and schedule blocks: the app saves exact times (ms) in a short list; send what is due and drop it
       const queue = Array.isArray(d.queue) ? d.queue : [];
       const nowMs = Date.now();
@@ -53,12 +54,12 @@ export default async function handler(req, res) {
       dueCount += due.length + dueQ.length;
       const dead = new Set();
       for (const a of due) {
-        const payload = JSON.stringify({ title: 'Hourglass', body: a.label || 'Time to log your day: sleep, study/work and free time.', url: '/app/', tag: 'hg-' + a.time });
+        const payload = JSON.stringify({ title: 'Hourglass', body: a.label || 'Time to log your day: sleep, study/work and free time.', url: '/app/', tag: 'hg-' + akey(a) });
         for (const s of subs) {
           try { await sendNotification(s, payload, { vapidDetails, TTL: 3600 }); sent++; }
           catch (e) { failed++; if (errors.length < 3) errors.push(`${e.statusCode || ''} ${String(e.body || e.message).slice(0, 120)}`.trim()); if (e.statusCode === 404 || e.statusCode === 410) dead.add(s.endpoint); else console.error('push failed', e.statusCode, e.body); }
         }
-        done[a.time] = now.date;
+        done[akey(a)] = now.date;
       }
       for (const q of dueQ) {
         const payload = JSON.stringify({ title: 'Hourglass', body: String(q.text || 'Reminder').slice(0, 200), url: /^\/app\/(\?week=1)?$/.test(q.url || '') ? q.url : '/app/', tag: 'hg-q-' + q.key });
