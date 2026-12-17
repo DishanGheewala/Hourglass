@@ -14,12 +14,15 @@ const MAX_IMAGES = 4;
 const MAX_IMAGE_CHARS = 3500000; // total base64 size of images sent in one message (the server accepts about 4.5 MB)
 
 let D; // dependencies from app.js
-const blankChat = () => ({ id: null, title: '', titled: false, messages: [], display: [{ kind: 'ai', text: GREETING }], pending: [], createdAt: Date.now(), updatedAt: 0 });
+const blankChat = () => ({ id: null, title: '', titled: false, messages: [], display: [{ kind: 'ai', text: GREETING }], pending: [], createdAt: Date.now(), updatedAt: 0, folder: '' });
 let chat = blankChat();
 let chats = []; // saved chats: { id, title, updatedAt }
 const cache = {}; // id -> saved chat data
 let attach = []; // images waiting to be sent: { data, mime, thumb }
 let notes = [];
+let folders = []; // folder names made by the student (empty folders are kept too)
+const collapsed = new Set(); // folders that are folded shut in the chat list
+let modalCb = null;
 let busy = false;
 let loadedFor = null;
 let replyTimer = null;
@@ -35,6 +38,7 @@ const curKey = () => 'hg_ai_cur_' + D.state.user.uid;
 const localAll = () => { try { return JSON.parse(localStorage.getItem(localKey()) || '{}'); } catch { return {}; } };
 function localPut(id, data) { try { const m = localAll(); m[id] = data; localStorage.setItem(localKey(), JSON.stringify(m)); } catch {} }
 function localDrop(id) { try { const m = localAll(); delete m[id]; localStorage.setItem(localKey(), JSON.stringify(m)); } catch {} }
+function localFolders(f) { try { if (f) localStorage.setItem('hg_folders_' + D.state.user.uid, JSON.stringify(f)); else return JSON.parse(localStorage.getItem('hg_folders_' + D.state.user.uid) || '[]'); } catch { return []; } }
 function localNotes(n) { try { if (n) localStorage.setItem('hg_notes_' + D.state.user.uid, JSON.stringify(n)); else return JSON.parse(localStorage.getItem('hg_notes_' + D.state.user.uid) || '[]'); } catch { return []; } }
 const ms = t => (t && t.toMillis ? t.toMillis() : Number(t) || 0);
 const makeId = () => 'c_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -45,6 +49,7 @@ export function initAI(deps) {
     if (e.target.matches('.vocab select')) syncVocab(e.target.closest('.vocab'));
     if (e.target.id === 'ai-file') { addFiles([...e.target.files]); e.target.value = ''; }
   });
+  document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'ai-m-in') { e.preventDefault(); document.querySelector('[data-action="ai-m-ok"]')?.click(); } });
   document.addEventListener('paste', e => {
     if (!e.target.closest?.('#tab-ai')) return;
     const files = [...(e.clipboardData?.files || [])].filter(f => f.type.startsWith('image/'));
@@ -64,30 +69,31 @@ const stripImages = messages => messages.map(m => Array.isArray(m.content) && m.
   ? { ...m, content: m.content.map(b => (b.type === 'image' ? { type: 'text', text: '[The student shared an image here. It is no longer available.]' } : b)) } : m);
 
 function toData(c) {
-  const d = { title: c.title || 'New chat', titled: !!c.titled, messages: JSON.stringify(stripImages(c.messages)), display: JSON.stringify(c.display), pending: c.pending, createdAt: c.createdAt, updatedAt: c.updatedAt };
+  const d = { title: c.title || 'New chat', titled: !!c.titled, folder: c.folder || '', messages: JSON.stringify(stripImages(c.messages)), display: JSON.stringify(c.display), pending: c.pending, createdAt: c.createdAt, updatedAt: c.updatedAt };
   while (JSON.stringify(d).length > MAX_DOC_CHARS && c.display.length > 20) { c.display.shift(); d.display = JSON.stringify(c.display); }
   return d;
 }
 function fromData(id, d) {
-  return { id, title: d.title || (id === 'chat' ? 'Earlier chat' : 'Chat'), titled: !!d.titled || id === 'chat', messages: JSON.parse(d.messages || '[]'), display: JSON.parse(d.display || '[]'), pending: d.pending || [], createdAt: ms(d.createdAt) || ms(d.updatedAt), updatedAt: ms(d.updatedAt) };
+  return { id, title: d.title || (id === 'chat' ? 'Earlier chat' : 'Chat'), titled: !!d.titled || id === 'chat', folder: d.folder || '', messages: JSON.parse(d.messages || '[]'), display: JSON.parse(d.display || '[]'), pending: d.pending || [], createdAt: ms(d.createdAt) || ms(d.updatedAt), updatedAt: ms(d.updatedAt) };
 }
-function indexOf(id, d) { return { id, title: d.title || (id === 'chat' ? 'Earlier chat' : 'Chat'), updatedAt: ms(d.updatedAt) }; }
+function indexOf(id, d) { return { id, title: d.title || (id === 'chat' ? 'Earlier chat' : 'Chat'), folder: d.folder || '', updatedAt: ms(d.updatedAt) }; }
 
 export async function loadAI() {
   const uid = D.state.user.uid;
   if (loadedFor === uid) return;
   loadedFor = uid;
-  chat = blankChat(); chats = []; notes = [];
+  chat = blankChat(); chats = []; notes = []; folders = [];
   let docs = {};
   try {
     const [m, snap] = await Promise.all([getDoc(memRef()), getDocs(query(aiCol(), orderBy('updatedAt', 'desc'), limit(60)))]);
-    if (m.exists()) notes = m.data().notes || [];
+    if (m.exists()) { notes = m.data().notes || []; folders = m.data().folders || []; }
     snap.docs.forEach(d => { if (d.id !== 'memory') docs[d.id] = d.data(); });
   } catch (e) { console.warn('Could not load chats from the database, using this device', e); docs = {}; }
   // Chats kept on this device (used when the database rules for chats are not published yet).
   const local = localAll();
   for (const [id, d] of Object.entries(local)) if (!docs[id] || ms(d.updatedAt) > ms(docs[id].updatedAt)) docs[id] = d;
   if (!notes.length) notes = localNotes();
+  if (!folders.length) folders = localFolders();
   try { // chat from before there were several chats
     const old = JSON.parse(localStorage.getItem('hg_ai_' + uid) || 'null');
     if (old && !docs.chat && (old.messages || []).length) docs.chat = { title: 'Earlier chat', messages: JSON.stringify(old.messages), display: JSON.stringify(old.display || []), pending: old.pending || [], updatedAt: 1 };
@@ -102,7 +108,7 @@ export async function loadAI() {
   startReplyWatch();
 }
 export function resetAI() {
-  loadedFor = null; chat = blankChat(); chats = []; notes = []; attach = [];
+  loadedFor = null; chat = blankChat(); chats = []; notes = []; folders = []; collapsed.clear(); attach = [];
   for (const k of Object.keys(cache)) delete cache[k];
   clearInterval(replyTimer); replyTimer = null;
   const log = $('#ai-log'); if (log) log.innerHTML = '';
@@ -125,9 +131,9 @@ async function saveChat(c = chat) {
   catch (e) { console.warn('Could not save the chat to the database, keeping it on this device', e); localPut(c.id, data); }
 }
 async function saveNotes() {
-  try { await setDoc(memRef(), { notes, updatedAt: serverTimestamp() }); }
+  try { await setDoc(memRef(), { notes, folders, updatedAt: serverTimestamp() }); }
   catch (e) { console.warn('Could not save notes to the database, keeping them on this device', e); }
-  localNotes(notes);
+  localNotes(notes); localFolders(folders);
 }
 export async function newChat() {
   editing = -1;
@@ -169,12 +175,39 @@ export async function removeNote(i) { notes.splice(i, 1); await saveNotes(); }
 // ---------- chat list ----------
 const when = t => { if (!t) return ''; const d = new Date(t), n = new Date(); const days = Math.floor((new Date(n.getFullYear(), n.getMonth(), n.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
   return days <= 0 ? 'Today' : days === 1 ? 'Yesterday' : days < 7 ? d.toLocaleDateString(undefined, { weekday: 'long' }) : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); };
+const allFolders = () => [...new Set([...folders, ...chats.map(c => c.folder).filter(Boolean)])].sort((x, y) => x.localeCompare(y, undefined, { sensitivity: 'base' }));
+const sv = n => `<svg class="i sm" aria-hidden="true"><use href="#i-${n}"/></svg>`;
 function renderSide() {
   const el = $('#ai-side'); if (!el) return;
-  const rows = chats.map(c => `<div class="chatrow ${c.id === chat.id ? 'on' : ''}" data-action="ai-open" data-id="${esc(c.id)}" role="button" tabindex="0"><span class="ct">${esc(c.title)}</span><small>${esc(when(c.updatedAt))}</small><button class="icon-btn" data-action="ai-del" data-id="${esc(c.id)}" aria-label="Delete chat ${esc(c.title)}"><svg class="i sm" aria-hidden="true"><use href="#i-trash"/></svg></button></div>`).join('');
-  el.innerHTML = `<div class="sidehead"><b>Chats</b><button class="btn small" data-action="ai-new">+ New chat</button></div>
-    <div class="chatlist">${chat.id ? '' : '<div class="chatrow on"><span class="ct">New chat</span></div>'}${rows || (chat.id ? '' : '<p class="muted" style="padding:6px 4px">Your chats are saved here.</p>')}</div>`;
+  const row = c => `<div class="chatrow ${c.id === chat.id ? 'on' : ''}" data-action="ai-open" data-id="${esc(c.id)}" role="button" tabindex="0"><span class="ct">${esc(c.title)}</span><small>${esc(when(c.updatedAt))}</small><span class="rowbtns"><button class="icon-btn" data-action="ai-rename" data-id="${esc(c.id)}" aria-label="Rename chat ${esc(c.title)}">${sv('edit')}</button><button class="icon-btn" data-action="ai-move" data-id="${esc(c.id)}" aria-label="Move chat ${esc(c.title)} to a folder">${sv('folder')}</button><button class="icon-btn" data-action="ai-del" data-id="${esc(c.id)}" aria-label="Delete chat ${esc(c.title)}">${sv('trash')}</button></span></div>`;
+  const fl = allFolders();
+  const foldersHTML = fl.map(f => { const inside = chats.filter(c => c.folder === f), shut = collapsed.has(f);
+    return `<div class="chatfolder"><div class="fhead"><button class="ftoggle" data-action="ai-ftoggle" data-f="${esc(f)}" aria-expanded="${!shut}">${sv(shut ? 'right' : 'down')}${sv('folder')}<span class="ct">${esc(f)}</span><small>${inside.length}</small></button><button class="icon-btn" data-action="ai-frename" data-f="${esc(f)}" aria-label="Rename folder ${esc(f)}">${sv('edit')}</button><button class="icon-btn" data-action="ai-fdel" data-f="${esc(f)}" aria-label="Delete folder ${esc(f)}">${sv('trash')}</button></div>
+      ${shut ? '' : `<div class="fbody">${inside.map(row).join('') || '<p class="muted" style="padding:4px 8px;margin:0">Empty. Use the folder button on a chat to move it here.</p>'}</div>`}</div>`; }).join('');
+  const loose = chats.filter(c => !c.folder).map(row).join('');
+  el.innerHTML = `<div class="sidehead"><b>Chats</b><span class="sidebtns"><button class="btn small" data-action="ai-newfolder" aria-label="New folder">${sv('folder')} +</button><button class="btn small" data-action="ai-new">+ New chat</button></span></div>
+    <div class="chatlist">${chat.id ? '' : '<div class="chatrow on"><span class="ct">New chat</span></div>'}${foldersHTML}${loose || (chat.id || fl.length ? '' : '<p class="muted" style="padding:6px 4px">Your chats are saved here.</p>')}</div>`;
   const t = $('#ai-title'); if (t) t.textContent = chat.title || 'New chat';
+}
+// Change a saved chat's name or folder without touching its messages or its place in the "recent" order.
+async function patchChat(id, patch) {
+  const base = cache[id]; if (!base) return;
+  const data = { ...base, ...patch }; cache[id] = data;
+  const i = chats.findIndex(x => x.id === id); if (i >= 0) chats[i] = indexOf(id, data);
+  if (chat.id === id) Object.assign(chat, patch);
+  renderSide();
+  try { await setDoc(chatDoc(id), data); localDrop(id); }
+  catch (e) { console.warn('Could not save the change to the database, keeping it on this device', e); localPut(id, data); }
+}
+function askText(title, value, ph, cb) {
+  modalCb = cb;
+  D.openModal(`<h2>${esc(title)}</h2><input id="ai-m-in" maxlength="60" value="${esc(value)}" placeholder="${esc(ph)}" aria-label="${esc(title)}"><div class="stack" style="margin-top:12px"><button class="primary" data-action="ai-m-ok">Save</button><button class="btn" data-action="close-modal">Cancel</button></div>`);
+  setTimeout(() => document.getElementById('ai-m-in')?.select(), 0);
+}
+const sameName = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+async function addFolder(name) {
+  const ex = allFolders().find(f => sameName(f, name)); if (ex) return ex;
+  folders.push(name); await saveNotes(); renderSide(); return name;
 }
 const closeSide = () => $('#ai-wrap')?.classList.remove('open');
 
@@ -188,7 +221,7 @@ async function refineTitle(chatRef, userText, aiText) {
     if (!res.ok) return;
     const j = await res.json();
     let t = (j.content || []).filter(b => b.type === 'text').map(b => b.text).join(' ').split('\n')[0].replace(/["“”*#]/g, '').replace(/[.!]+$/, '').trim();
-    if (t && t.length <= 60) { chatRef.title = t; chatRef.titled = true; if (chatRef.id) await saveChat(chatRef); renderSide(); }
+    if (t && t.length <= 60 && !chatRef.userTitle) { chatRef.title = t; chatRef.titled = true; if (chatRef.id) await saveChat(chatRef); renderSide(); }
   } catch { /* keep the quick title */ }
 }
 
@@ -696,7 +729,9 @@ export function takeAttachments() { const a = attach; attach = []; renderAttach(
 export const hasAttachments = () => attach.length > 0;
 
 // ---------- buttons inside the chat ----------
-export const aiActions = {
+const actions_ = {};
+export const aiActions = actions_;
+Object.assign(actions_, {
   'email-send': async b => {
     const i = +b.dataset.i, it = chat.display[i], card = b.closest('.emailcard');
     const v = n => card.querySelector(`[name=${n}]`).value.trim();
@@ -773,12 +808,40 @@ export const aiActions = {
     await ask(text, images);
   },
   'ai-new': () => newChat(),
+  'ai-m-ok': async () => {
+    const v = (document.getElementById('ai-m-in')?.value || '').trim().slice(0, 60);
+    if (!v) return D.toast('Type a name first.');
+    const cb = modalCb; modalCb = null; D.closeModal(); if (cb) await cb(v);
+  },
+  'ai-rename': b => { const c = chats.find(x => x.id === b.dataset.id); if (!c) return;
+    askText('Rename chat', c.title, 'Chat name', async v => { if (chat.id === c.id) chat.userTitle = true; await patchChat(c.id, { title: v, titled: true }); D.toast('Renamed ✓'); }); },
+  'ai-rename-cur': () => { if (!chat.id) return D.toast('Send a message first, then you can rename this chat.'); actions_['ai-rename']({ dataset: { id: chat.id } }); },
+  'ai-move': b => { const c = chats.find(x => x.id === b.dataset.id); if (!c) return;
+    D.openModal(`<h2>Move to a folder</h2><div class="stack">${allFolders().map(f => `<button class="btn ${sameName(f, c.folder) ? 'on' : ''}" data-action="ai-move-to" data-id="${esc(c.id)}" data-f="${esc(f)}">${sv('folder')} ${esc(f)}${sameName(f, c.folder) ? ' ✓' : ''}</button>`).join('')}
+      ${c.folder ? `<button class="btn" data-action="ai-move-to" data-id="${esc(c.id)}" data-f="">No folder</button>` : ''}
+      <button class="btn" data-action="ai-move-new" data-id="${esc(c.id)}">+ New folder…</button><button class="btn" data-action="close-modal">Cancel</button></div>`); },
+  'ai-move-to': async b => { D.closeModal(); await patchChat(b.dataset.id, { folder: b.dataset.f }); D.toast(b.dataset.f ? `Moved to ${b.dataset.f} ✓` : 'Moved out of the folder ✓'); },
+  'ai-move-new': b => { const id = b.dataset.id; askText('New folder', '', 'e.g. Biology', async v => { const f = await addFolder(v); await patchChat(id, { folder: f }); D.toast(`Moved to ${f} ✓`); }); },
+  'ai-newfolder': () => askText('New folder', '', 'e.g. Biology', async v => { const had = allFolders().some(f => sameName(f, v)); await addFolder(v); D.toast(had ? 'That folder already exists.' : 'Folder created ✓'); }),
+  'ai-ftoggle': b => { const f = b.dataset.f; if (collapsed.has(f)) collapsed.delete(f); else collapsed.add(f); renderSide(); },
+  'ai-frename': b => { const old = b.dataset.f;
+    askText('Rename folder', old, 'Folder name', async v => {
+      if (allFolders().some(f => sameName(f, v) && f !== old)) return D.toast('You already have a folder with that name.');
+      folders = folders.filter(f => f !== old); if (!folders.includes(v)) folders.push(v); await saveNotes();
+      for (const c of chats.filter(x => x.folder === old)) await patchChat(c.id, { folder: v });
+      renderSide(); D.toast('Folder renamed ✓'); }); },
+  'ai-fdel': async b => { const f = b.dataset.f, inside = chats.filter(c => c.folder === f);
+    if (!confirm(`Delete the folder “${f}”? ${inside.length ? `Its ${inside.length} chat${inside.length === 1 ? '' : 's'} will not be deleted. They move out of the folder.` : ''}`)) return;
+    folders = folders.filter(x => x !== f); await saveNotes();
+    for (const c of inside) await patchChat(c.id, { folder: '' });
+    renderSide(); D.toast('Folder deleted. Your chats are safe.'); },
+
   'ai-history': () => $('#ai-wrap')?.classList.toggle('open'),
   'ai-open': b => openChat(b.dataset.id),
   'ai-del': b => deleteChat(b.dataset.id),
   'ai-attach': () => $('#ai-file')?.click(),
   'ai-unattach': b => { attach.splice(+b.dataset.i, 1); renderAttach(); }
-};
+});
 
 // ---------- watching for replies to emails sent from Hourglass ----------
 export function startReplyWatch() {

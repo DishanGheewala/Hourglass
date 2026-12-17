@@ -251,7 +251,7 @@ Care.initCare({
   afterNudge: () => { scheduleQueue(); if (state.tab === 'settings') renderSettings(); }
 });
 AI.initAI({
-  db, state, CATS, toast, patchProfile: p => patchProfile(p),
+  db, state, CATS, toast, openModal, closeModal, patchProfile: p => patchProfile(p),
   saveLog: (c, d, h, r) => saveLog(c, d, h, r),
   deleteLog: l => deleteLog(l),
   addDeadline: d => addDeadline(d),
