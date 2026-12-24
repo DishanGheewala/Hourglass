@@ -171,7 +171,7 @@ function paintFocus() {
       <label class="check"><input type="checkbox" id="fc-cam"> Record a time-lapse of me studying</label>
       <p class="muted small">The camera takes a picture every few seconds and makes a short sped-up video. It stays on <b>this device</b> and is never uploaded. Prop your phone or laptop up so it can see you.</p>
       <button class="primary" data-action="focus-start">Start focusing</button></div>`;
-  const hist = sessions().slice(-6).reverse().map(s => `<li><span>${esc(fmtDate(s.date))}</span><b>${fmtDur(s.secs)}</b><small>${s.left ? `left the app ${s.left}×` : 'stayed focused'}${s.rec ? ' · time-lapse saved' : ''}</small></li>`).join('');
+  const hist = sessions().slice(-6).reverse().map(s => `<li><span>${esc(fmtDate(s.date))}</span><b>${fmtDur(s.secs)}</b><button class="btn small danger" data-action="sess-del" data-id="${esc(s.id)}">Delete</button><small>${s.left ? `left the app ${s.left}×` : 'stayed focused'}${s.rec ? ' · time-lapse saved' : ''}</small></li>`).join('');
   el.innerHTML = `
     <div class="pagehead" data-cat="work"><span class="ico">${C.ic('timer')}</span><div><h2>Focus</h2><p>Time yourself. It is added to Study / Work for you.</p></div></div>
     ${main}
@@ -251,6 +251,14 @@ export const focusActions = {
   'rec-del': b => C.openModal(`<h3>Delete this recording?</h3><p class="muted">The video is removed from this device. Your logged study time stays.</p><div class="stack"><button class="btn danger" data-action="rec-del-yes" data-id="${esc(b.dataset.id)}">Delete</button><button class="btn" data-action="close-modal">Cancel</button></div>`),
   'rec-delall': () => C.openModal(`<h3>Delete all recordings?</h3><p class="muted">Every time-lapse is removed from this device. Your logged study time stays.</p><div class="stack"><button class="btn danger" data-action="rec-delall-yes">Delete all</button><button class="btn" data-action="close-modal">Cancel</button></div>`),
   'rec-delall-yes': async () => { C.closeModal(); await clearRecs(); renderRecs(); C.toast('All recordings deleted'); },
+  'sess-del': b => C.openModal(`<h3>Delete this session?</h3><p class="muted">It is removed from this list, along with its time-lapse if it has one. The time already added to Study / Work stays (change it on the Study tab).</p><div class="stack"><button class="btn danger" data-action="sess-del-yes" data-id="${esc(b.dataset.id)}">Delete</button><button class="btn" data-action="close-modal">Cancel</button></div>`),
+  'sess-del-yes': async b => {
+    C.closeModal();
+    const s = sessions().find(x => x.id === b.dataset.id);
+    if (s?.rec) await recDel(s.rec).catch(() => {});
+    await C.patchProfile({ focus: sessions().filter(x => x.id !== b.dataset.id) });
+    paintFocus();
+  },
   'rec-del-yes': async b => { C.closeModal(); await recDel(b.dataset.id); renderRecs(); },
   'goal-windown': async b => {
     const list = (C.state.alerts || []).filter(a => !/^Wind down/.test(a.label || ''));
