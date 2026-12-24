@@ -18,6 +18,7 @@ import * as AI from './ai.js';
 import * as Plan from './plan.js';
 import * as Rem from './reminders.js';
 import * as Care from './care.js';
+import * as Focus from './focus.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -30,6 +31,9 @@ const CATS = {
 };
 const TABS = [
   { id: 'log', label: 'Log', long: 'Log your day', icon: 'log' },
+  { id: 'focus', label: 'Focus', long: 'Focus timer', icon: 'timer', cat: 'work' },
+  { id: 'recs', label: 'Recordings', long: 'Recordings', icon: 'film', cat: 'schedule' },
+  { id: 'goals', label: 'Goals', long: 'Goals & bedtime', icon: 'target', cat: 'sleep' },
   { id: 'sleep', label: 'Sleep', long: 'Sleep trend', icon: 'moon', cat: 'sleep' },
   { id: 'work', label: 'Study', long: 'Study / Work trend', icon: 'work', cat: 'work' },
   { id: 'free', label: 'Free', long: 'Free time trend', icon: 'sun', cat: 'free' },
@@ -250,6 +254,7 @@ Care.initCare({
   refreshLog: () => { if (state.tab === 'log') renderLogTop(); },
   afterNudge: () => { scheduleQueue(); if (state.tab === 'settings') renderSettings(); }
 });
+Focus.initFocus({ state, $, ic, toast, openModal, closeModal, patchProfile: p => patchProfile(p), saveLog: (c, d, h, r) => saveLog(c, d, h, r), addAlert: a => saveAlerts(a) });
 AI.initAI({
   db, state, CATS, toast, openModal, closeModal, patchProfile: p => patchProfile(p),
   saveLog: (c, d, h, r) => saveLog(c, d, h, r),
@@ -360,6 +365,9 @@ function setTab(tab) {
   else if (CATS[tab]) renderTrend(tab);
   else if (tab === 'calendar') renderCalendar();
   else if (tab === 'week') Care.renderWeek();
+  else if (tab === 'focus') Focus.renderFocus();
+  else if (tab === 'recs') Focus.renderRecs();
+  else if (tab === 'goals') Focus.renderGoals();
   else if (tab === 'help') Care.renderHelp();
   else if (tab === 'todo') Plan.renderTodo();
   else if (tab === 'schedule') Plan.renderSchedule();
@@ -373,6 +381,7 @@ function renderData() {
   else if (CATS[state.tab]) renderTrend(state.tab);
   else if (state.tab === 'calendar') renderCalendar();
   else if (state.tab === 'week') Care.refreshSummary();
+  else if (state.tab === 'goals') Focus.renderGoals();
 }
 
 // ---------- log tab ----------
@@ -670,6 +679,7 @@ async function testPush() {
     : "The server sent it, but it didn't reach this device. Keep the browser open (don't quit it), try another Wi-Fi (school or work networks often block alerts), then try again.");
 }
 async function notify(title, body) {
+  if (Focus.running()) return; // alerts are muted during a focus session
   if ('Notification' in window && Notification.permission === 'granted' && document.hidden) {
     try { const reg = await swReg(); await reg.showNotification(title, { body, icon: 'icon-192.png', tag: 'hg-reply' }); return; } catch {}
   }
@@ -783,7 +793,7 @@ function renderSettings() {
       <p class="muted">Your study code: <b>${esc(p.participantCode)}</b> (used instead of your name or User ID).${p.consent && status ? ` Last sync: ${esc(status)}.` : ''}</p>
       <div class="stack">${p.consent ? `${admin ? '<button class="btn" data-action="research-test">Test the spreadsheet connection</button>' : ''}<button class="btn" data-action="research-stop">Stop sharing</button>` : '<button class="btn" data-action="research-start">I agree to share my logs and check-ins for research</button>'}</div></div>
     <div class="card"><h3>Account</h3>
-      <div class="stack"><button class="btn" data-action="logout">Log out</button><button class="btn danger" data-action="delete-account">Delete my account and data</button></div></div>
+      <div class="stack"><button class="btn" data-action="logout">Log out</button><button class="btn" data-action="download-data">Download my data</button><button class="btn danger" data-action="delete-account">Delete my account and data</button></div></div>
     <div class="card"><h3>About</h3><p class="muted" style="margin:0"><a href="/privacy.html" target="_blank" rel="noopener">Privacy Policy</a> &nbsp;·&nbsp; <a href="/terms.html" target="_blank" rel="noopener">Terms of Service</a></p></div>`;
 }
 
@@ -805,6 +815,23 @@ async function startResearch() {
   renderSettings();
 }
 // Deletes everything in the app. Rows already in the research spreadsheet are not touched.
+async function downloadData() {
+  const p = state.profile || {};
+  const keep = ['userId', 'displayName', 'alerts', 'tz', 'checkins', 'goals', 'focus', 'consent', 'consentV', 'participantCode', 'nudge', 'weekly', 'todos', 'schedule', 'createdAt'];
+  const profile = {}; for (const k of keep) if (p[k] !== undefined) profile[k] = p[k];
+  let chats = [];
+  try { chats = (await getDocs(collection(db, 'users', state.user.uid, 'ai'))).docs.filter(d => d.id !== 'memory').map(d => { const x = d.data(); let display = []; try { display = JSON.parse(x.display || '[]'); } catch {} return { title: x.title, folder: x.folder || null, messages: display }; }); } catch {}
+  const data = {
+    exportedAt: new Date().toISOString(), app: 'Hourglass', note: 'Your own data. Time-lapse recordings are stored only on your device and are not included.',
+    profile, logs: state.logs.map(({ category, date, hours, rating }) => ({ category, date, hours, rating })),
+    events: state.deadlines, todos: state.todos, schedule: state.schedule, aiChats: chats
+  };
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+  a.download = `hourglass-my-data-${todayISO()}.json`; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  toast('Your data was downloaded ✓');
+}
 async function deleteAccount() {
   const pw = await askPassword('Delete your account?', 'This permanently deletes your logs, events, chats, reminders and account from Hourglass. It cannot be undone. Enter your password to continue.');
   if (!pw) return;
@@ -932,6 +959,8 @@ const actions = {
   logout: () => { G.forgetAllTokens(); signOut(auth); },
   'delete-account': deleteAccount,
   ...Care.careActions,
+  ...Focus.focusActions,
+  'download-data': downloadData,
   ...AI.aiActions,
   ...Plan.planActions,
   ...Rem.actions
@@ -1002,6 +1031,7 @@ const forms = {
     } catch (e) { toast(e.code === 'auth/invalid-credential' || e.code === 'auth/wrong-password' ? 'Your current password is wrong.' : 'Could not change the password.'); }
   },
   ...Care.careForms,
+  ...Focus.focusForms,
   todo: f => Plan.planForms.todo(f),
   todoedit: f => Plan.planForms.todoedit(f),
   block: f => Plan.planForms.block(f),
