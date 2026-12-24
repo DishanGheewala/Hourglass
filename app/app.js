@@ -411,14 +411,25 @@ function renderLogForm() {
         <div><label for="f-h">Hours</label><input id="f-h" name="h" type="number" min="0" max="24" step="1" inputmode="numeric" placeholder="0"></div>
         <div><label for="f-m">Minutes</label><input id="f-m" name="m" type="number" min="0" max="59" step="1" inputmode="numeric" placeholder="0"></div>
       </div>
-      ${c.ratingQ ? `<label>${esc(c.ratingQ)} <span class="muted">(optional)</span></label>
+      ${c.ratingQ ? `<div class="ratebox"><label>${esc(c.ratingQ)} <span class="muted">(optional)</span></label>
         <input type="hidden" name="rating" value="">
         <div class="scale" role="group" aria-label="${esc(c.ratingKey)}">${Array.from({ length: 10 }, (_, i) => `<button type="button" data-action="rate" data-v="${i + 1}" aria-label="${i + 1}">${i + 1}</button>`).join('')}</div>
-        <div class="scalehint"><span>${esc(c.lo)}</span><span>${esc(c.hi)}</span></div>` : ''}
+        <div class="scalehint"><span>${esc(c.lo)}</span><span>${esc(c.hi)}</span></div></div>
+        <p class="muted ratelock" hidden>You didn't work, so there is no productivity to rate.</p>` : ''}
       <p class="muted" id="f-note" style="margin-top:12px"></p>
       <button class="primary">${ic('check')} Save</button>
     </form>`;
   prefillLog();
+}
+// Study / Work: 0 hours and 0 minutes means no productivity, so the rating is blocked out (and cleared).
+function syncRatingLock(f) {
+  if (!f || state.cat !== 'work' || !f.rating) return;
+  const typed = f.h.value !== '' || f.m.value !== '';
+  const none = typed && (+f.h.value || 0) === 0 && (+f.m.value || 0) === 0;
+  if (none) setRating(f, 0);
+  const box = f.querySelector('.ratebox'), note = f.querySelector('.ratelock');
+  if (box) { box.style.opacity = none ? '.4' : ''; box.style.pointerEvents = none ? 'none' : ''; box.setAttribute('aria-disabled', none ? 'true' : 'false'); box.querySelectorAll('button').forEach(b => { b.disabled = none; }); }
+  if (note) note.hidden = !none;
 }
 function setRating(f, v) {
   if (!f.rating) return;
@@ -434,6 +445,7 @@ function prefillLog() {
     f.h.value = Math.floor(t / 60); f.m.value = t % 60;
     setRating(f, ex.rating);
   }
+  syncRatingLock(f);
   $('#f-note').textContent = ex ? 'You already logged this day. Saving will update it.' : '';
 }
 function renderLogList() {
@@ -444,6 +456,7 @@ function renderLogList() {
     : `<div class="empty">${ic('chart')}<p>Nothing logged yet.</p></div>`}</div>`;
 }
 async function saveLog(cat, date, hours, rating) {
+  if (cat === 'work' && hours === 0) rating = null; // no work, no productivity
   await setDoc(doc(logsCol(), `${cat}_${date}`), { category: cat, date, hours, rating: rating ?? null, updatedAt: serverTimestamp() });
   sendResearch({ action: 'upsert', category: cat, date, hours, rating: rating ?? null });
 }
@@ -952,7 +965,7 @@ const forms = {
     const hours = Math.round(((+f.h.value || 0) + (+f.m.value || 0) / 60) * 100) / 100;
     if (!date || date > todayISO()) return toast('Pick a date that is today or earlier.');
     if (hours < 0 || hours > 24) return toast('Time must be between 0 and 24 hours.');
-    const rating = f.rating && f.rating.value ? +f.rating.value : null;
+    const rating = f.rating && f.rating.value && !(state.cat === 'work' && hours === 0) ? +f.rating.value : null;
     await saveLog(state.cat, date, hours, rating);
     toast('Saved ✓');
     f.h.value = ''; f.m.value = ''; setRating(f, 0);
@@ -1005,6 +1018,7 @@ document.addEventListener('change', e => { if (e.target.id === 'f-date') prefill
 document.addEventListener('keydown', e => {
   if (e.target.matches('#tab-ai textarea[name=q]') && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); e.target.form.requestSubmit(); }
 });
+document.addEventListener('input', e => { if (e.target.matches('#log-form input[name=h], #log-form input[name=m]')) syncRatingLock(e.target.form); });
 document.addEventListener('input', e => {
   if (e.target.matches('#tab-ai textarea[name=q]')) { e.target.style.height = 'auto'; e.target.style.height = Math.min(e.target.scrollHeight, 150) + 'px'; }
 });
