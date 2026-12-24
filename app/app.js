@@ -849,6 +849,7 @@ async function deleteAccount() {
       await batch.commit();
     } catch (e) { console.warn('delete', name, e); }
   }
+  await Focus.clearRecs().catch(() => {});
   if (feedToken) await deleteDoc(doc(db, 'feeds', feedToken)).catch(() => {});
   await deleteDoc(doc(db, 'users', uid));
   try { const reg = await navigator.serviceWorker?.getRegistration(); const s = await reg?.pushManager.getSubscription(); await s?.unsubscribe(); } catch {}

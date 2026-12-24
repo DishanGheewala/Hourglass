@@ -22,6 +22,7 @@ const tx = async (mode, fn) => { const d = await idb(); return new Promise((res,
 export const recList = async () => ((await tx('readonly', s => s.getAll())) || []).filter(r => r.uid === uid()).sort((a, b) => b.created - a.created);
 const recPut = r => tx('readwrite', s => s.put(r));
 const recDel = id => tx('readwrite', s => s.delete(id));
+export const clearRecs = async () => { for (const r of await recList()) await recDel(r.id); };
 
 // ---------- running session ----------
 let run = null;      // { start, left, rec, frames, gap, stream, video, canvas, timers, wake }
@@ -198,6 +199,7 @@ export async function renderRecs() {
   el.innerHTML = `
     <div class="pagehead" data-cat="schedule"><span class="ico">${C.ic('film')}</span><div><h2>Recordings</h2><p>Your study time-lapses</p></div></div>
     <div class="card"><p class="muted" style="margin:0">These videos are saved <b>only on this device</b> and are never uploaded. If you clear your browser data or switch devices, they are gone, so download any you want to keep.${list.length ? ` Using ${(total / 1048576).toFixed(1)} MB.` : ''}</p></div>
+    ${list.length > 1 ? '<button class="btn danger" data-action="rec-delall">Delete all recordings</button>' : ''}
     ${cards || '<div class="card"><p class="muted" style="margin:0">No recordings yet. Start a focus session with the time-lapse option on the Focus tab.</p></div>'}`;
 }
 
@@ -247,6 +249,8 @@ export const focusActions = {
   'focus-discard': () => C.openModal(`<h3>Discard this session?</h3><p class="muted">The time will not be added to Study / Work.</p><div class="stack"><button class="btn danger" data-action="focus-discard-yes">Discard</button><button class="btn" data-action="close-modal">Keep going</button></div>`),
   'focus-discard-yes': () => { C.closeModal(); discardSession(); },
   'rec-del': b => C.openModal(`<h3>Delete this recording?</h3><p class="muted">The video is removed from this device. Your logged study time stays.</p><div class="stack"><button class="btn danger" data-action="rec-del-yes" data-id="${esc(b.dataset.id)}">Delete</button><button class="btn" data-action="close-modal">Cancel</button></div>`),
+  'rec-delall': () => C.openModal(`<h3>Delete all recordings?</h3><p class="muted">Every time-lapse is removed from this device. Your logged study time stays.</p><div class="stack"><button class="btn danger" data-action="rec-delall-yes">Delete all</button><button class="btn" data-action="close-modal">Cancel</button></div>`),
+  'rec-delall-yes': async () => { C.closeModal(); await clearRecs(); renderRecs(); C.toast('All recordings deleted'); },
   'rec-del-yes': async b => { C.closeModal(); await recDel(b.dataset.id); renderRecs(); },
   'goal-windown': async b => {
     const list = (C.state.alerts || []).filter(a => !/^Wind down/.test(a.label || ''));
